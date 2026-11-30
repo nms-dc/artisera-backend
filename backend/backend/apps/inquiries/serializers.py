@@ -350,6 +350,8 @@ class InquiryActivitySerializer(serializers.ModelSerializer):
     kind = serializers.CharField(source="action", read_only=True)
     method = serializers.SerializerMethodField()
     text = serializers.CharField(source="description", read_only=True)
+    notes = serializers.SerializerMethodField()
+    remark = serializers.SerializerMethodField()
     nextFollowUp = serializers.SerializerMethodField()
     by = serializers.SerializerMethodField()
     at = serializers.DateTimeField(source="created_at", read_only=True)
@@ -362,6 +364,8 @@ class InquiryActivitySerializer(serializers.ModelSerializer):
             "kind",
             "method",
             "text",
+            "notes",
+            "remark",
             "nextFollowUp",
             "by",
             "at",
@@ -372,6 +376,12 @@ class InquiryActivitySerializer(serializers.ModelSerializer):
 
     def get_method(self, obj):
         return (obj.metadata or {}).get("method")
+
+    def get_notes(self, obj):
+        return (obj.metadata or {}).get("notes") or None
+
+    def get_remark(self, obj):
+        return (obj.metadata or {}).get("remark") or None
 
     def get_nextFollowUp(self, obj):
         return (obj.metadata or {}).get("nextFollowUp")
@@ -504,7 +514,10 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
         source="customer_type", required=False, default="Prospect"
     )
     rmId = serializers.UUIDField(required=False, allow_null=True)
-    state = serializers.CharField(required=False, allow_blank=True)
+    location = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    state = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    pin = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    country = serializers.CharField(required=False, allow_blank=True, max_length=100)
     notes = serializers.CharField(required=False, allow_blank=True, allow_null=True)
 
     class Meta:
@@ -515,6 +528,8 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
             "email",
             "location",
             "state",
+            "pin",
+            "country",
             "customerType",
             "notes",
             "rmId",
@@ -545,6 +560,28 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
         ):
             raise serializers.ValidationError("Active RM does not exist.")
         return value
+
+    def validate_location(self, value):
+        return (value or "").strip()
+
+    def validate_state(self, value):
+        return (value or "").strip()
+
+    def validate_pin(self, value):
+        return (value or "").strip()
+
+    def validate(self, attrs):
+        # Country defaults to India when not sent.
+        country = (attrs.get("country") or "").strip() or "India"
+        attrs["country"] = country
+
+        # For India the PIN is exactly 6 digits (optional, but if sent it must be valid).
+        pin = attrs.get("pin", "")
+        if country.lower() == "india" and pin and not re.fullmatch(r"\d{6}", pin):
+            raise serializers.ValidationError(
+                {"pin": ["PIN code must be exactly 6 digits."]}
+            )
+        return attrs
 
     def create(self, validated_data):
         rm_id = validated_data.pop("rmId", None)
@@ -580,6 +617,10 @@ class CustomerUpdateSerializer(serializers.ModelSerializer):
         allow_null=True,
         allow_blank=True,
     )
+
+    location = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    state = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    pin = serializers.CharField(required=False, allow_blank=True, max_length=20)
 
     class Meta:
         model = Customer
@@ -631,6 +672,33 @@ class CustomerUpdateSerializer(serializers.ModelSerializer):
             )
 
         return value
+
+    def validate_location(self, value):
+        return (value or "").strip()
+
+    def validate_state(self, value):
+        return (value or "").strip()
+
+    def validate_pin(self, value):
+        return (value or "").strip()
+
+    def validate(self, attrs):
+        # Only check the PIN when the request touches pin or country.
+        if "pin" in attrs or "country" in attrs:
+            country = (
+                attrs.get("country") if "country" in attrs else self.instance.country
+            ) or "India"
+            pin = attrs["pin"] if "pin" in attrs else (self.instance.pin or "")
+
+            if (
+                country.strip().lower() == "india"
+                and pin
+                and not re.fullmatch(r"\d{6}", pin)
+            ):
+                raise serializers.ValidationError(
+                    {"pin": ["PIN code must be exactly 6 digits."]}
+                )
+        return attrs
 
 
 class CustomerActivitySerializer(serializers.ModelSerializer):
@@ -820,13 +888,20 @@ class InquiryAssignSerializer(serializers.Serializer):
 
 class InquiryTouchbaseSerializer(serializers.Serializer):
     method = serializers.CharField(max_length=50)
-    at = serializers.DateTimeField()
+    at = serializers.DateTimeField(
+        error_messages={
+            "invalid": "Enter a valid date and time in ISO-8601 format, e.g. 2026-11-30T08:15:00Z.",
+            "required": "The touchbase date and time is required.",
+            "null": "The touchbase date and time is required.",
+        }
+    )
     notes = serializers.CharField(max_length=1000, required=False, allow_blank=True)
+    remark = serializers.CharField(max_length=1000, required=False, allow_blank=True)
 
     def validate_at(self, value):
         if value > timezone.now():
             raise serializers.ValidationError(
-                "The date and time cannot be in the future."
+                "The touchbase date and time cannot be in the future."
             )
         return value
 
@@ -876,11 +951,21 @@ class InquiryInteractionSerializer(serializers.Serializer):
 
 
 class InquirySnoozeSerializer(serializers.Serializer):
-    nextFollowUp = serializers.DateTimeField()
+    nextFollowUp = serializers.DateTimeField(
+        error_messages={
+            "invalid": "Enter a valid date and time in ISO-8601 format, e.g. 2026-12-05T10:00:00Z.",
+            "required": "The new follow-up date and time is required.",
+            "null": "The new follow-up date and time is required.",
+        }
+    )
+    notes = serializers.CharField(max_length=1000, required=False, allow_blank=True)
+    remark = serializers.CharField(max_length=1000, required=False, allow_blank=True)
 
     def validate_nextFollowUp(self, value):
         if value <= timezone.now():
-            raise serializers.ValidationError("Choose a date in the future.")
+            raise serializers.ValidationError(
+                "The follow-up date and time must be in the future."
+            )
         return value
 
 

@@ -4,10 +4,7 @@ from rest_framework import status
 
 from accounts.models import User, RM_ROLE_ID
 from .permissions import IsAdminUser
-from .services import (
-    get_admin_dashboard,
-    get_rm_dashboard,
-)
+from .services import get_admin_dashboard, get_rm_dashboard, _incoming_consignments
 from .permissions import (
     IsAdminUser,
     IsAdminOrRM,
@@ -66,4 +63,5 @@ class RMDashboardView(APIView):
                     )
 
         data = get_rm_dashboard(rm=rm, range_days=range_days)
+        data["incomingConsignments"] = _incoming_consignments(rm=rm)
         return Response(data)

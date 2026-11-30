@@ -58,20 +58,8 @@ INSTALLED_APPS = [
     "notifications",
     "import_export",
     "gallery",
-    # keep: holds common.storage
-    # 'product',                       # DISABLED: old project app (uses old User fields)
-    # 'company',                       # DISABLED: old project app
     "drf_spectacular",
-    # 'ERPintegration',                # DISABLED: old project app
-    # Google auth, DISABLED: packages removed from base.txt
-    # 'allauth',
-    # 'allauth.account',
-    # 'allauth.socialaccount',
-    # 'allauth.socialaccount.providers.google',
-    # 'oauth2_provider',
-    # 'social_django',
-    # 'drf_social_oauth2',
-    # 'import_export',                 # DISABLED: django-import-export is optional in base.txt
+    "rest_framework_simplejwt.token_blacklist",
 ]
 
 MIDDLEWARE = [
@@ -193,29 +181,10 @@ DEFAULT_USER_PASSWORD = os.environ.get("DEFAULT_USER_PASSWORD", "Password@123")
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(days=36500),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=36500),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
 }
 
-
-"""
-# old chabson auth
-# FIXED: REST_FRAMEWORK was defined twice (the second silently replaced the first,
-# so IsAuthenticated was never applied). Now a single dict.
-REST_FRAMEWORK = {
-    "DEFAULT_SCHEMA_CLASS": 'drf_spectacular.openapi.AutoSchema',
-    'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',   # temporary
-        # 'oauth2_provider.contrib.rest_framework.OAuth2Authentication',  # DISABLED
-        # 'drf_social_oauth2.authentication.SocialAuthentication',        # DISABLED
-    ],
-    'DEFAULT_PERMISSION_CLASSES': [
-        'rest_framework.permissions.IsAuthenticated',
-    ],
-    # TODO: replace with the custom {count, page, pageSize, results} pagination class
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
-    'PAGE_SIZE': 6,
-}
-
-"""
 
 # celery configurations
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL")
@@ -228,27 +197,7 @@ CELERY_TIMEZONE = TIME_ZONE
 # Authentication backends
 AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
-    # DISABLED: Google / social login
-    # 'allauth.account.auth_backends.AuthenticationBackend',
-    # 'accounts.auth_backends.PhoneOTPBackend',   # old accounts module, not in new accounts app
-    # 'social_core.backends.google.GoogleOAuth2',
-    # 'drf_social_oauth2.backends.DjangoOAuth2',
 ]
-
-# DISABLED: Google auth settings (restore together with the packages above)
-# SOCIALACCOUNT_PROVIDERS = {
-#     'google': {
-#         'SCOPE': ['profile', 'email'],
-#         'AUTH_PARAMS': {'access_type': 'online'},
-#     }
-# }
-# SOCIAL_AUTH_GOOGLE_OAUTH2_KEY = os.getenv("SOCIAL_AUTH_GOOGLE_OAUTH2_KEY")
-# SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET = os.getenv("SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET")
-# SOCIAL_AUTH_GOOGLE_OAUTH2_SCOPE = [
-#     'https://www.googleapis.com/auth/userinfo.email',
-#     'https://www.googleapis.com/auth/userinfo.profile',
-# ]
-# SITE_ID = 5
 
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
@@ -256,8 +205,3 @@ LOGOUT_REDIRECT_URL = "/"
 # Email
 # CHANGED: sendgrid_backend is not in base.txt; console output in dev, SMTP/sendgrid later.
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-# DISABLED: re-enable after adding django-sendgrid-v5 to base.txt
-# EMAIL_BACKEND = "sendgrid_backend.SendgridBackend"
-# SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY")
-# SENDGRID_SANDBOX_MODE_IN_DEBUG = False
-# SENDGRID_ECHO_TO_STDOUT = True

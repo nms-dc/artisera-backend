@@ -7,6 +7,8 @@ from decimal import Decimal
 from django.db.models import Count, Q, Sum
 from accounts.models import User, RM_ROLE_ID
 from inquiries.models import Inquiry
+import datetime as dt
+from inquiries.models import SaleProduct
 
 ACTIVE_STATUSES = [
     Inquiry.Status.TOUCHBASE,
@@ -19,6 +21,9 @@ ACTIVE_STATUSES = [
 # Confirm with the FE what "pipeline" means. Today's sample shows pipelineCount = 0
 # while active = 4, so it is probably NOT the same as ACTIVE_STATUSES.
 PIPELINE_STATUSES = [Inquiry.Status.ACTIVE_CONVERSATIONS]
+
+INCOMING_LIMIT = 5
+COMMISSION_STATUS = "Commission"
 
 
 def _num(value):
@@ -159,6 +164,42 @@ def get_admin_dashboard(range_days=30):
         "byType": by_type,
         "trend": trend,
         "rmTable": rm_table,
+        "incomingConsignments": _incoming_consignments(),
+    }
+
+
+def _incoming_consignments():
+    """
+    Items still being commissioned, with the date they are expected.
+    Forward-looking, so it ignores range_days. Soonest first; top 5 rows,
+    `count` is the full total.
+    """
+    queryset = SaleProduct.objects.filter(
+        product_status=COMMISSION_STATUS,
+        commission_ready_date__isnull=False,
+    )
+
+    rows = queryset.select_related("sale__inquiry__customer", "artist").order_by(
+        "commission_ready_date", "id"
+    )[:INCOMING_LIMIT]
+
+    return {
+        "count": queryset.count(),
+        "results": [
+            {
+                "id": str(p.id),
+                "productName": p.name,
+                "artistName": p.artist.name if p.artist else None,
+                "saleId": str(p.sale_id),
+                "saleNumber": p.sale.code,
+                "customerName": p.sale.inquiry.customer.name,
+                "quantity": p.quantity,
+                "expectedDate": p.commission_ready_date.astimezone(dt.timezone.utc)
+                .date()
+                .isoformat(),
+            }
+            for p in rows
+        ],
     }
 
 

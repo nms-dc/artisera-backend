@@ -97,10 +97,15 @@ from .services import COMMISSION_STATUS
 from rest_framework.exceptions import PermissionDenied
 from .services import notify_gallery_managers  # add to your existing .services import
 from accounts.models import RM_ROLE_ID
+import datetime as dt
+from inquiries.models import Sale, SaleProduct
 
 MAX_PAGE_SIZE = 100
 
 ATTENTION_LIMIT = 5
+
+INCOMING_LIMIT = 5
+COMMISSION_STATUS = "Commission"
 
 
 def _parse_date_param(value, name, errors):
@@ -136,6 +141,7 @@ class GalleryDashboardView(APIView):
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
         orders = scope_orders(Order.objects.all(), user)
+        scoped_sales = scope_sales(Sale.objects.all(), user)
 
         # ---- Cards: orders created in the range, by derived status ----
         ranged = orders
@@ -163,7 +169,7 @@ class GalleryDashboardView(APIView):
         )
 
         # ---- Attention sales: has a pendingWith reason, newest first ----
-        attention_sales = scope_sales(Sale.objects.all(), user).filter(SALE_PENDING_Q)
+        attention_sales = scoped_sales.filter(SALE_PENDING_Q)
         attention_sales_top = attention_sales.select_related(
             "inquiry__customer", "inquiry__rm", "email_status"
         ).order_by("-sale_date", "-created_at")[:ATTENTION_LIMIT]
@@ -183,6 +189,7 @@ class GalleryDashboardView(APIView):
                         attention_sales_top, many=True
                     ).data,
                 },
+                "incomingConsignments": _incoming_consignments(scoped_sales),
             }
         )
 
@@ -1162,6 +1169,8 @@ class GalleryOrderDispatchView(APIView):
     PATCH /api/v1/gallery/orders/{id}/dispatch/
     Body (either part or both): packages[], courier, waybill, actualDispatchDate,
     certificateIncluded, invoiceIncluded.    Permission: orders.edit
+    certificateIncluded / invoiceIncluded are stored exactly as sent and both
+    must be true before the order can be dispatched.
     """
 
     permission_classes = [IsAuthenticated]
@@ -1190,6 +1199,26 @@ class GalleryOrderDispatchView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
 
+            # ---- Flags: effective values after this request ----
+            certificate_included = data.get(
+                "certificateIncluded", order.certificate_included
+            )
+            invoice_included = data.get("invoiceIncluded", order.invoice_included)
+
+            # ---- Enforce both before dispatch (nothing is saved on failure) ----
+            if data.get("actualDispatchDate"):
+                flag_errors = {}
+                if not certificate_included:
+                    flag_errors["certificateIncluded"] = [
+                        "Tick 'Certificate included' before dispatching."
+                    ]
+                if not invoice_included:
+                    flag_errors["invoiceIncluded"] = [
+                        "Tick 'Invoice included' before dispatching."
+                    ]
+                if flag_errors:
+                    return Response(flag_errors, status=status.HTTP_400_BAD_REQUEST)
+
             logs = []
 
             # ---- Packing part ----
@@ -1214,6 +1243,7 @@ class GalleryOrderDispatchView(APIView):
             if any(f in data for f in shipment_fields):
                 courier = data.get("courier") or order.courier
                 if not courier:
+                    transaction.set_rollback(True)
                     return Response(
                         {"courier": ["This field is required."]},
                         status=status.HTTP_400_BAD_REQUEST,
@@ -1257,11 +1287,9 @@ class GalleryOrderDispatchView(APIView):
                 else:
                     logs.append(("Shipment Saved", f"Courier {courier}."))
 
-            # ---- Flags ----
-            if "certificateIncluded" in data:
-                order.certificate_included = data["certificateIncluded"]
-            if "invoiceIncluded" in data:
-                order.invoice_included = data["invoiceIncluded"]
+            # ---- Flags: stored exactly as sent ----
+            order.certificate_included = certificate_included
+            order.invoice_included = invoice_included
 
             order.save()
 

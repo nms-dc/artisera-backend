@@ -1579,6 +1579,7 @@ class InquiryTouchbaseView(APIView):
         method = data["method"]
         at = data["at"].astimezone(dt_timezone.utc)
         notes = (data.get("notes") or "").strip()
+        remark = (data.get("remark") or "").strip()
 
         with transaction.atomic():
             inquiry = get_object_or_404(Inquiry.objects.select_for_update(), pk=pk)
@@ -1614,16 +1615,19 @@ class InquiryTouchbaseView(APIView):
             description = f"Touchbase recorded via {method}"
             if notes:
                 description += f": {notes}"
+            if remark:
+                description += f" | Remark: {remark}"
 
             InquiryActivity.objects.create(
                 inquiry=inquiry,
                 action="touchbase",
-                description=description[:500],
+                description=description[:1000],
                 metadata={
                     "method": method,
                     "at": _iso_utc(at),
                     "nextFollowUp": _iso_utc(next_follow_up),
                     "notes": notes,
+                    "remark": remark,
                 },
                 created_by=user,
             )
@@ -1766,7 +1770,7 @@ SNOOZABLE_STATUSES = (
 class InquirySnoozeView(APIView):
     """
     POST /api/v1/crm/inquiries/{id}/snooze/
-    Body: {"nextFollowUp": "<ISO-8601 UTC>"}
+    Body: {"nextFollowUp": "<ISO-8601 UTC>", "notes": "...", "remark": "..."}
     Pushes the next follow-up date. Permission: the inquiry's own RM.
     """
 
@@ -1777,9 +1781,10 @@ class InquirySnoozeView(APIView):
 
         serializer = InquirySnoozeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        new_follow_up = serializer.validated_data["nextFollowUp"].astimezone(
-            dt_timezone.utc
-        )
+        data = serializer.validated_data
+        new_follow_up = data["nextFollowUp"].astimezone(dt_timezone.utc)
+        notes = (data.get("notes") or "").strip()
+        remark = (data.get("remark") or "").strip()
 
         with transaction.atomic():
             inquiry = get_object_or_404(Inquiry.objects.select_for_update(), pk=pk)
@@ -1802,13 +1807,21 @@ class InquirySnoozeView(APIView):
             inquiry.next_follow_up = new_follow_up
             inquiry.save()
 
+            description = f"Follow-up snoozed to {_iso_utc(new_follow_up)}"
+            if notes:
+                description += f": {notes}"
+            if remark:
+                description += f" | Remark: {remark}"
+
             InquiryActivity.objects.create(
                 inquiry=inquiry,
                 action="snoozed",
-                description=f"Follow-up snoozed to {_iso_utc(new_follow_up)}"[:500],
+                description=description[:1000],
                 metadata={
                     "previousNextFollowUp": _iso_utc(previous) if previous else None,
                     "nextFollowUp": _iso_utc(new_follow_up),
+                    "notes": notes,
+                    "remark": remark,
                 },
                 created_by=user,
             )
