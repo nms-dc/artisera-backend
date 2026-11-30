@@ -23,7 +23,7 @@ ACTIVE_STATUSES = [
 PIPELINE_STATUSES = [Inquiry.Status.ACTIVE_CONVERSATIONS]
 
 INCOMING_LIMIT = 5
-COMMISSION_STATUS = "Commission"
+INCOMING_STATUSES = ("With Artist", "Commission")
 
 
 def _num(value):
@@ -168,41 +168,6 @@ def get_admin_dashboard(range_days=30):
     }
 
 
-def _incoming_consignments():
-    """
-    Items still being commissioned, with the date they are expected.
-    Forward-looking, so it ignores range_days. Soonest first; top 5 rows,
-    `count` is the full total.
-    """
-    queryset = SaleProduct.objects.filter(
-        product_status=COMMISSION_STATUS,
-        commission_ready_date__isnull=False,
-    )
-
-    rows = queryset.select_related("sale__inquiry__customer", "artist").order_by(
-        "commission_ready_date", "id"
-    )[:INCOMING_LIMIT]
-
-    return {
-        "count": queryset.count(),
-        "results": [
-            {
-                "id": str(p.id),
-                "productName": p.name,
-                "artistName": p.artist.name if p.artist else None,
-                "saleId": str(p.sale_id),
-                "saleNumber": p.sale.code,
-                "customerName": p.sale.inquiry.customer.name,
-                "quantity": p.quantity,
-                "expectedDate": p.commission_ready_date.astimezone(dt.timezone.utc)
-                .date()
-                .isoformat(),
-            }
-            for p in rows
-        ],
-    }
-
-
 def get_rm_dashboard(rm, range_days=30):
     now = timezone.now()
     today = timezone.localdate()
@@ -294,4 +259,46 @@ def get_rm_dashboard(rm, range_days=30):
                 "value": won_value,
             },
         }
+    }
+
+
+def _incoming_consignments(rm=None, sales=None):
+    """
+    Consignments still expected: products 'With Artist' or on 'Commission'
+    that have a ready date. Soonest first; top 5 rows, `count` is the full total.
+    - rm:    limit to that RM's sales (CRM dashboards)
+    - sales: an already permission-scoped Sale queryset (gallery dashboard)
+    Forward-looking, so it ignores any date range.
+    """
+    queryset = SaleProduct.objects.filter(
+        product_status__in=INCOMING_STATUSES,
+        commission_ready_date__isnull=False,
+    )
+    if rm is not None:
+        queryset = queryset.filter(sale__inquiry__rm=rm)
+    if sales is not None:
+        queryset = queryset.filter(sale__in=sales)
+
+    rows = queryset.select_related("sale__inquiry__customer", "artist").order_by(
+        "commission_ready_date", "id"
+    )[:INCOMING_LIMIT]
+
+    return {
+        "count": queryset.count(),
+        "results": [
+            {
+                "id": str(p.id),
+                "productName": p.name,
+                "artistName": p.artist.name if p.artist else None,
+                "saleId": str(p.sale_id),
+                "saleNumber": p.sale.code,
+                "customerName": p.sale.inquiry.customer.name,
+                "quantity": p.quantity,
+                "productStatus": p.product_status,
+                "readyDate": p.commission_ready_date.astimezone(dt.timezone.utc)
+                .date()
+                .isoformat(),
+            }
+            for p in rows
+        ],
     }
