@@ -2,34 +2,22 @@ from django.conf import settings
 from storages.backends.s3boto3 import S3Boto3Storage
 
 
-class StaticS3Boto3Storage(S3Boto3Storage):
+class SeaweedFSMediaStorage(S3Boto3Storage):
+    location = ""
+    bucket_name = settings.SEAWEEDFS_BUCKET_NAME
+    access_key = settings.SEAWEEDFS_ACCESS_KEY
+    secret_key = settings.SEAWEEDFS_SECRET_KEY
+    endpoint_url = settings.SEAWEEDFS_ENDPOINT_URL
+    region_name = "us-east-1"
+    addressing_style = "path"
+    signature_version = "s3v4"
+    querystring_auth = True
+    default_acl = None
+    file_overwrite = False
+    custom_domain = None
+    use_ssl = False
+
+
+class SeaweedFSStaticStorage(SeaweedFSMediaStorage):
     location = settings.STATICFILES_LOCATION
-
-    def __init__(self, *args, **kwargs):
-        if settings.MINIO_ACCESS_URL:
-            self.secure_urls = not settings.IS_DEV
-            self.custom_domain = settings.MINIO_ACCESS_URL.replace(
-                "http://", ""
-            ).replace("https://", "")
-        super(StaticS3Boto3Storage, self).__init__(*args, **kwargs)
-
-
-class S3MediaStorage(S3Boto3Storage):
-    def __init__(self, *args, **kwargs):
-        if settings.MINIO_ACCESS_URL:
-            self.secure_urls = not settings.IS_DEV
-            self.custom_domain = settings.MINIO_ACCESS_URL
-        super(S3MediaStorage, self).__init__(*args, **kwargs)
-
-
-def media_root_storage():
-    return S3MediaStorage(location='uploads')
-
-
-def static_root_storage():
-    return StaticS3Boto3Storage()
-
-
-MediaRootS3BotoStorage = media_root_storage
-
-StaticRootS3Boto3Storage = static_root_storage
+    file_overwrite = True

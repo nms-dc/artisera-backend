@@ -2,13 +2,11 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.conf import settings
-from django.core.files.storage import FileSystemStorage
+from common.storage import SeaweedFSMediaStorage
 
 
 def gallery_storage():
-    return FileSystemStorage(location=settings.MEDIA_ROOT, base_url=settings.MEDIA_URL)
-
+    return SeaweedFSMediaStorage()
 
 class SaleEmailStatus(models.Model):
     """RM email tracking for a sale (one row per sale, created on demand)."""

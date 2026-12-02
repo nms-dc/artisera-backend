@@ -135,10 +135,15 @@ MEDIA_URL = "/uploads/"
 MEDIA_ROOT = BASE_DIR / "uploads"
 
 # CHANGED: STATICFILES_STORAGE / DEFAULT_FILE_STORAGE were removed in Django 5.1.
+
 STORAGES = {
-    "default": {"BACKEND": "common.storage.S3MediaStorage"},
-    "staticfiles": {"BACKEND": "common.storage.StaticS3Boto3Storage"},
-}
+      "default": {
+          "BACKEND": "common.storage.SeaweedFSMediaStorage"
+      },
+      "staticfiles": {
+          "BACKEND": "common.storage.SeaweedFSStaticStorage"
+      },
+  }
 
 AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID")
 AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
@@ -147,6 +152,12 @@ AWS_STORAGE_BUCKET_NAME = os.getenv("AWS_STORAGE_BUCKET_NAME")
 AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_URL")
 MINIO_ACCESS_URL = os.getenv("MINIO_ACCESS_URL")
 AWS_S3_URL_PROTOCOL = "http:"
+
+# SeaweedFS - dedicated storage configuration
+SEAWEEDFS_ACCESS_KEY = os.getenv("SEAWEEDFS_ACCESS_KEY")
+SEAWEEDFS_SECRET_KEY = os.getenv("SEAWEEDFS_SECRET_KEY")
+SEAWEEDFS_BUCKET_NAME = "artisera-local"
+SEAWEEDFS_ENDPOINT_URL = "http://seaweedfs:8333"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

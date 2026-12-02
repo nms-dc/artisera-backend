@@ -2,6 +2,7 @@
 volumes:
   minio-data:
   postgres-data:
+  seaweedfs-data:
 services:
   postgres:
     image: postgres:16-alpine
@@ -83,6 +84,18 @@ services:
     depends_on:
       minio:
         condition: service_healthy
+
+  seaweedfs:
+    image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    restart: unless-stopped
+    ports:
+      - "8333:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_ACCESS_KEY:?Set SEAWEEDFS_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY in .env}
+      S3_BUCKET: artisera-local
+    volumes:
+      - seaweedfs-data:/data
 
   redis:
     image: redis:7-alpine

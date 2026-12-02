@@ -1,9 +1,11 @@
 from django.contrib import admin
 from import_export.admin import ImportExportModelAdmin
 from accounts.models import User
+from accounts.models import Role
 
 
 @admin.register(User)
+@admin.register(Role)
 class UserAdmin(ImportExportModelAdmin):
     pass
 
