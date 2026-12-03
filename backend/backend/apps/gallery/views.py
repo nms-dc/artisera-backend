@@ -99,6 +99,7 @@ from .services import notify_gallery_managers  # add to your existing .services 
 from accounts.models import RM_ROLE_ID
 import datetime as dt
 from inquiries.models import Sale, SaleProduct
+from dashboard.services import _incoming_consignments
 
 MAX_PAGE_SIZE = 100
 
@@ -189,7 +190,7 @@ class GalleryDashboardView(APIView):
                         attention_sales_top, many=True
                     ).data,
                 },
-                "incomingConsignments": _incoming_consignments(scoped_sales),
+                "incomingConsignments": _incoming_consignments(sales=scoped_sales),
             }
         )
 
