@@ -130,6 +130,7 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 4194304  # 4mb
 
 STATIC_URL = "/static/"
 STATICFILES_LOCATION = "static"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/uploads/"
 
 MEDIA_ROOT = BASE_DIR / "uploads"
@@ -137,13 +138,13 @@ MEDIA_ROOT = BASE_DIR / "uploads"
 # CHANGED: STATICFILES_STORAGE / DEFAULT_FILE_STORAGE were removed in Django 5.1.
 
 STORAGES = {
-      "default": {
-          "BACKEND": "common.storage.SeaweedFSMediaStorage"
-      },
-      "staticfiles": {
-          "BACKEND": "common.storage.SeaweedFSStaticStorage"
-      },
-  }
+    "default": {
+        "BACKEND": "common.storage.SeaweedFSMediaStorage"
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
+    },
+}
 
 AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID")
 AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
@@ -156,7 +157,7 @@ AWS_S3_URL_PROTOCOL = "http:"
 # SeaweedFS - dedicated storage configuration
 SEAWEEDFS_ACCESS_KEY = os.getenv("SEAWEEDFS_ACCESS_KEY")
 SEAWEEDFS_SECRET_KEY = os.getenv("SEAWEEDFS_SECRET_KEY")
-SEAWEEDFS_BUCKET_NAME = "artisera-local"
+SEAWEEDFS_BUCKET_NAME = "artisera-dev"
 SEAWEEDFS_ENDPOINT_URL = "http://seaweedfs:8333"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -216,3 +217,7 @@ LOGOUT_REDIRECT_URL = "/"
 # Email
 # CHANGED: sendgrid_backend is not in base.txt; console output in dev, SMTP/sendgrid later.
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+# Behind nginx (HTTPS)
+CSRF_TRUSTED_ORIGINS = ["https://crm-dev.artisera.com"]
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
