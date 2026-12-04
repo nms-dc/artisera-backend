@@ -8,6 +8,7 @@ from common.storage import SeaweedFSMediaStorage
 def gallery_storage():
     return SeaweedFSMediaStorage()
 
+
 class SaleEmailStatus(models.Model):
     """RM email tracking for a sale (one row per sale, created on demand)."""
 
@@ -64,7 +65,7 @@ class Order(models.Model):
     shipment_status = models.CharField(max_length=30, blank=True, default="")
     shipment_status_updated_at = models.DateTimeField(null=True, blank=True)
     received_at = models.DateTimeField(null=True, blank=True)
-
+    shipped_at = models.DateTimeField(null=True, blank=True)
     certificate_sent_at = models.DateTimeField(null=True, blank=True)
 
     created_by = models.ForeignKey(
