@@ -63,6 +63,7 @@ from .serializers import (
     ShipmentStatusSerializer,
     CertificateRowSerializer,
     SaleDetailSerializer,
+    OrderShippedSerializer,
 )
 from rest_framework.parsers import FormParser, MultiPartParser
 from .models import Order, OrderLog, OrderMedia, OrderProduct, SaleEmailStatus, SaleLog
@@ -1206,10 +1207,16 @@ class GalleryOrderDispatchView(APIView):
             )
             invoice_included = data.get("invoiceIncluded", order.invoice_included)
 
-            # ---- Enforce both before dispatch (nothing is saved on failure) ----
+            # The certificate is only required in the parcel when it ships with
+            # the order. A sale whose plan is "Send Separately" sends it later.
+            certificate_separate = (
+                order.sale.certificate_plan == SEPARATE_CERTIFICATE_PLAN
+            )
+
+            # ---- Enforce before dispatch (nothing is saved on failure) ----
             if data.get("actualDispatchDate"):
                 flag_errors = {}
-                if not certificate_included:
+                if not certificate_separate and not certificate_included:
                     flag_errors["certificateIncluded"] = [
                         "Tick 'Certificate included' before dispatching."
                     ]
@@ -1219,7 +1226,6 @@ class GalleryOrderDispatchView(APIView):
                     ]
                 if flag_errors:
                     return Response(flag_errors, status=status.HTTP_400_BAD_REQUEST)
-
             logs = []
 
             # ---- Packing part ----
@@ -1863,3 +1869,62 @@ class GallerySaleDetailView(APIView):
             raise PermissionDenied("You do not have permission to do this.")
 
         return Response(SaleDetailSerializer(sale).data)
+
+
+class GalleryOrderShippedView(APIView):
+    """
+    POST /api/v1/gallery/orders/{id}/shipped/
+    Body: {"shipped": true, "date": "<ISO-8601 UTC>"?}  or  {"shipped": false}
+    Permission: orders.edit
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        user = request.user
+        require_permission(user, "orders", "edit")
+
+        serializer = OrderShippedSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        load_order_for(user, pk)  # 404 unknown, 403 for a non-owner RM
+
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=pk)
+
+            if order.actual_dispatch_date is None:
+                return Response(
+                    {"detail": "The order has not been dispatched yet."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if data["shipped"]:
+                shipped_at = data.get("date") or timezone.now()
+                shipped_at = shipped_at.astimezone(dt.timezone.utc)
+
+                if shipped_at < order.actual_dispatch_date:
+                    return Response(
+                        {"date": ["The date cannot be before the dispatch date."]},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                order.shipped_at = shipped_at
+                title = "Order Shipped"
+                text = (
+                    f"Order {order.order_number} marked as shipped "
+                    f"on {shipped_at.date().isoformat()}."
+                )
+            else:
+                order.shipped_at = None
+                title = "Shipped Status Cleared"
+                text = f"Shipped status cleared for order {order.order_number}."
+
+            order.save()
+
+            OrderLog.objects.create(
+                order=order, title=title, text=text, created_by=user
+            )
+
+        order = load_order_for(user, pk)
+        return Response(OrderDetailSerializer(order, context={"request": request}).data)

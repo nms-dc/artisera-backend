@@ -985,3 +985,26 @@ class InquiryStatusSerializer(serializers.Serializer):
         if value and value <= timezone.now():
             raise serializers.ValidationError("Choose a date in the future.")
         return value
+
+
+class ArtistCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
+    categoryId = serializers.UUIDField(required=False, allow_null=True)
+    nationality = serializers.CharField(
+        max_length=100, required=False, allow_blank=True
+    )
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("This field may not be blank.")
+        if Artist.objects.filter(name__iexact=value).exists():
+            raise serializers.ValidationError(
+                "An artist with this name already exists."
+            )
+        return value
+
+    def validate_categoryId(self, value):
+        if value and not Category.objects.filter(id=value, is_active=True).exists():
+            raise serializers.ValidationError("Category does not exist.")
+        return value

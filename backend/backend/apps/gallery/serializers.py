@@ -334,6 +334,9 @@ class OrderDetailSerializer(OrderListSerializer):
     certificateSentAt = serializers.DateTimeField(
         source="certificate_sent_at", read_only=True, allow_null=True
     )
+    shippedAt = serializers.DateTimeField(
+        source="shipped_at", read_only=True, allow_null=True
+    )
 
     class Meta(OrderListSerializer.Meta):
         fields = OrderListSerializer.Meta.fields + [
@@ -351,6 +354,7 @@ class OrderDetailSerializer(OrderListSerializer):
             "shipmentStatus",
             "receivedAt",
             "certificateSentAt",
+            "shippedAt",
         ]
 
     def get_inquiry(self, obj):
@@ -703,3 +707,19 @@ class SaleDetailSerializer(SaleListSerializer):
     def get_orders(self, obj):
         orders = sorted(obj.orders.all(), key=lambda o: o.created_at, reverse=True)
         return OrderListSerializer(orders, many=True).data
+
+
+class OrderShippedSerializer(serializers.Serializer):
+    shipped = serializers.BooleanField()
+    date = serializers.DateTimeField(
+        required=False,
+        allow_null=True,
+        error_messages={
+            "invalid": "Enter a valid date and time in ISO-8601 format, e.g. 2026-12-03T06:30:00Z.",
+        },
+    )
+
+    def validate_date(self, value):
+        if value and value > timezone.now():
+            raise serializers.ValidationError("The date cannot be in the future.")
+        return value

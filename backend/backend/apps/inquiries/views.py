@@ -19,6 +19,7 @@ from .serializers import (
     InquiryTouchbaseSerializer,
     InquiryInteractionSerializer,
     InquirySnoozeSerializer,
+    ArtistCreateSerializer,
 )
 from inquiries.models import Customer, Category, Subcategory, Artist
 from inquiries.serializers import (
@@ -896,6 +897,35 @@ class MasterOptionsView(APIView):
         return Response(
             {"detail": "Unknown master."},
             status=status.HTTP_404_NOT_FOUND,
+        )
+
+    def post(self, request, kind):
+        if not request.user.can("masters", "create"):
+            raise PermissionDenied("You do not have permission to do this.")
+
+        if kind != "artists":
+            return Response(
+                {"detail": "Unknown master."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = ArtistCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        artist = Artist.objects.create(
+            name=data["name"],
+            category_id=data.get("categoryId"),
+            nationality=data.get("nationality", ""),
+        )
+
+        return Response(
+            {
+                "id": str(artist.id),
+                "name": artist.name,
+                "categoryId": str(artist.category_id) if artist.category_id else None,
+            },
+            status=status.HTTP_201_CREATED,
         )
 
 
