@@ -137,13 +137,9 @@ MEDIA_ROOT = BASE_DIR / "uploads"
 # CHANGED: STATICFILES_STORAGE / DEFAULT_FILE_STORAGE were removed in Django 5.1.
 
 STORAGES = {
-      "default": {
-          "BACKEND": "common.storage.SeaweedFSMediaStorage"
-      },
-      "staticfiles": {
-          "BACKEND": "common.storage.SeaweedFSStaticStorage"
-      },
-  }
+    "default": {"BACKEND": "common.storage.SeaweedFSMediaStorage"},
+    "staticfiles": {"BACKEND": "common.storage.SeaweedFSStaticStorage"},
+}
 
 AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID")
 AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
@@ -185,6 +181,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "change_password_ip": "20/hour",
         "change_password_email": "5/hour",
+        "website_inquiry": "30/min",
     },
 }
 
@@ -216,3 +213,7 @@ LOGOUT_REDIRECT_URL = "/"
 # Email
 # CHANGED: sendgrid_backend is not in base.txt; console output in dev, SMTP/sendgrid later.
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+
+# ====== third web integration creds ======
+WEBSITE_INQUIRY_API_KEY = os.environ.get("WEBSITE_INQUIRY_API_KEY", "")
