@@ -186,6 +186,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "change_password_ip": "20/hour",
         "change_password_email": "5/hour",
+        "website_inquiry": "30/min",
     },
 }
 
@@ -221,3 +222,6 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 # Behind nginx (HTTPS)
 CSRF_TRUSTED_ORIGINS = ["https://crm-dev.artisera.com"]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# ====== third web integration creds ======
+WEBSITE_INQUIRY_API_KEY = os.environ.get("WEBSITE_INQUIRY_API_KEY", "")

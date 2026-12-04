@@ -21,6 +21,7 @@ from .views import (
     InquiryInteractionView,
     InquirySnoozeView,
 )
+from .website_api import WebsiteInquiryView
 
 urlpatterns = [
     # ==================================================
@@ -126,5 +127,8 @@ urlpatterns = [
         "crm/inquiries/<uuid:pk>/snooze/",
         InquirySnoozeView.as_view(),
         name="inquiry-snooze",
+    ),
+    path(
+        "public/website-inquiry/", WebsiteInquiryView.as_view(), name="website-inquiry"
     ),
 ]
