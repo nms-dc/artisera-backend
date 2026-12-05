@@ -633,6 +633,22 @@ class InquiryActivityListView(APIView):
         return Response(serializer.data)
 
 
+def filter_by_customer_type(queryset, value):
+    """Filter on the derived type, using the view's total/won annotations."""
+    value = (value or "").strip()
+    if value == "Client":
+        return queryset.filter(won_inquiries=1)
+    if value == "Repeat Client":
+        return queryset.filter(won_inquiries__gte=2)
+    if value == "Repeat Prospect":
+        return queryset.filter(won_inquiries=0, total_inquiries__gte=2)
+    if value == "Prospect":
+        return queryset.filter(won_inquiries=0, total_inquiries__lte=1)
+    if value == "Customer":  # old value: any customer with a won sale
+        return queryset.filter(won_inquiries__gte=1)
+    return queryset.none()
+
+
 class CustomerListView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -682,7 +698,7 @@ class CustomerListView(APIView):
             )
 
         if params.get("customerType"):
-            queryset = queryset.filter(customer_type=params["customerType"])
+            queryset = filter_by_customer_type(queryset, params["customerType"])
         if params.get("status"):
             queryset = queryset.filter(status=params["status"])
         if params.get("location"):
