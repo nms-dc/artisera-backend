@@ -64,6 +64,7 @@ from .serializers import (
     CertificateRowSerializer,
     SaleDetailSerializer,
     OrderShippedSerializer,
+    DashboardOrderSerializer,
 )
 from rest_framework.parsers import FormParser, MultiPartParser
 from .models import Order, OrderLog, OrderMedia, OrderProduct, SaleEmailStatus, SaleLog
@@ -181,7 +182,7 @@ class GalleryDashboardView(APIView):
                 "cards": cards,
                 "attentionOrders": {
                     "count": attention_orders.count(),
-                    "results": OrderListSerializer(
+                    "results": DashboardOrderSerializer(
                         attention_orders_top, many=True
                     ).data,
                 },
