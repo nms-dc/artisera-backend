@@ -88,8 +88,41 @@ class OrderListSerializer(serializers.ModelSerializer):
         return obj.sale.certificate_plan == SEPARATE_CERTIFICATE_PLAN
 
 
+def _inquiry_ref(inquiry):
+    """{"id", "code"} of a sale's linked inquiry, or None when there isn't one."""
+    if inquiry is None:
+        return None
+    return {"id": str(inquiry.id), "code": inquiry.code}
+
+
+class DashboardOrderSerializer(OrderListSerializer):
+    """Order row for the gallery dashboard: OrderListSerializer + inquiry."""
+
+    inquiry = serializers.SerializerMethodField()
+
+    class Meta(OrderListSerializer.Meta):
+        fields = [
+            "id",
+            "orderNumber",
+            "saleId",
+            "saleNumber",
+            "inquiry",
+            "customer",
+            "rm",
+            "orderDate",
+            "totalProducts",
+            "orderValue",
+            "status",
+            "certificateSeparately",
+        ]
+
+    def get_inquiry(self, obj):
+        return _inquiry_ref(obj.sale.inquiry)
+
+
 class AttentionSaleSerializer(serializers.ModelSerializer):
     saleNumber = serializers.CharField(source="code", read_only=True)
+    inquiry = serializers.SerializerMethodField()
     customerName = serializers.CharField(source="inquiry.customer.name", read_only=True)
     saleDate = serializers.DateTimeField(source="sale_date", read_only=True)
     totalValue = serializers.DecimalField(
@@ -107,12 +140,16 @@ class AttentionSaleSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "saleNumber",
+            "inquiry",
             "customerName",
             "saleDate",
             "totalValue",
             "emailConfirmed",
             "pendingWith",
         ]
+
+    def get_inquiry(self, obj):
+        return _inquiry_ref(obj.inquiry)
 
     def get_emailConfirmed(self, obj):
         return sale_email_confirmed(obj)
