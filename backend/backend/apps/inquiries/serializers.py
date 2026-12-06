@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from django.utils import timezone
+from datetime import timedelta
 from accounts.models import User, RM_ROLE_ID
 from .models import (
     Artist,
@@ -13,6 +14,37 @@ from .models import (
 from decimal import Decimal
 from django.db.models import Q, Sum
 from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Count, Q, Sum
+
+CUSTOMER_PROSPECT = "Prospect"
+CUSTOMER_REPEAT_PROSPECT = "Repeat Prospect"
+CUSTOMER_CLIENT = "Client"
+CUSTOMER_REPEAT_CLIENT = "Repeat Client"
+
+
+def derive_customer_type(total_inquiries, won_inquiries):
+    """
+    0 won, 0-1 inquiry : Prospect
+    0 won, 2+ inquiries: Repeat Prospect
+    1 won              : Client
+    2+ won             : Repeat Client
+    """
+    if won_inquiries >= 2:
+        return CUSTOMER_REPEAT_CLIENT
+    if won_inquiries == 1:
+        return CUSTOMER_CLIENT
+    if total_inquiries >= 2:
+        return CUSTOMER_REPEAT_PROSPECT
+    return CUSTOMER_PROSPECT
+
+
+def customer_inquiry_counts(customer_id):
+    """(total, won) inquiry counts for one customer in a single query."""
+    row = Inquiry.objects.filter(customer_id=customer_id).aggregate(
+        total=Count("id"),
+        won=Count("id", filter=Q(status=Inquiry.Status.WON)),
+    )
+    return row["total"], row["won"]
 
 
 class InquiryListSerializer(serializers.ModelSerializer):
@@ -96,6 +128,14 @@ class InquiryListSerializer(serializers.ModelSerializer):
     def _ref(obj):
         return {"id": str(obj.id), "name": obj.name} if obj else None
 
+    def _customer_type(self, obj):
+        # One aggregate query per distinct customer, cached for the whole list.
+        cache = self.__dict__.setdefault("_customer_counts_cache", {})
+        if obj.customer_id not in cache:
+            cache[obj.customer_id] = customer_inquiry_counts(obj.customer_id)
+        total, won = cache[obj.customer_id]
+        return derive_customer_type(total, won)
+
     def get_customer(self, obj):
         c = obj.customer
         if not c:
@@ -104,6 +144,7 @@ class InquiryListSerializer(serializers.ModelSerializer):
             "id": str(c.id),
             "code": c.code,
             "name": c.name,
+            "customerType": self._customer_type(obj),
             "phone": c.phone,
             "email": c.email,
             "location": c.location,
@@ -396,7 +437,7 @@ class CustomerListSerializer(serializers.ModelSerializer):
     address2 = serializers.SerializerMethodField()
     notes = serializers.SerializerMethodField()
 
-    customerType = serializers.CharField(source="customer_type", read_only=True)
+    customerType = serializers.SerializerMethodField()
     customerSince = serializers.DateTimeField(
         source="customer_since", read_only=True, allow_null=True
     )
@@ -480,6 +521,11 @@ class CustomerListSerializer(serializers.ModelSerializer):
             obj,
             "won_inquiries",
             lambda: obj.inquiries.filter(status=Inquiry.Status.WON).count(),
+        )
+
+    def get_customerType(self, obj):
+        return derive_customer_type(
+            self.get_totalInquiries(obj), self.get_wonInquiries(obj)
         )
 
     def get_totalValue(self, obj):
@@ -899,9 +945,13 @@ class InquiryTouchbaseSerializer(serializers.Serializer):
     remark = serializers.CharField(max_length=1000, required=False, allow_blank=True)
 
     def validate_at(self, value):
-        if value > timezone.now():
+        now = timezone.now()
+        # Allow up to 5 minutes of difference between the browser and server clocks.
+        if value > now + timedelta(minutes=5):
             raise serializers.ValidationError(
-                "The touchbase date and time cannot be in the future."
+                "The touchbase date and time cannot be in the future. "
+                f"Send it in UTC (ISO-8601 with Z). Server time is "
+                f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')}."
             )
         return value
 
