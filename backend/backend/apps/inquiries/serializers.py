@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from django.utils import timezone
+from datetime import timedelta
 from accounts.models import User, RM_ROLE_ID
 from .models import (
     Artist,
@@ -944,9 +945,13 @@ class InquiryTouchbaseSerializer(serializers.Serializer):
     remark = serializers.CharField(max_length=1000, required=False, allow_blank=True)
 
     def validate_at(self, value):
-        if value > timezone.now():
+        now = timezone.now()
+        # Allow up to 5 minutes of difference between the browser and server clocks.
+        if value > now + timedelta(minutes=5):
             raise serializers.ValidationError(
-                "The touchbase date and time cannot be in the future."
+                "The touchbase date and time cannot be in the future. "
+                f"Send it in UTC (ISO-8601 with Z). Server time is "
+                f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')}."
             )
         return value
 
