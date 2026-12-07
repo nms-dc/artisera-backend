@@ -14,6 +14,7 @@ from django.utils import timezone
 from .services import COURIERS, PACKAGING_TYPES
 from .services import COURIERS, PACKAGING_TYPES, SHIPMENT_STATUSES
 import os
+from datetime import timedelta
 
 # Starting lists; the spec only shows "Tube" and "DHL". Edit here to change them.
 PACKAGING_TYPES = [
@@ -43,6 +44,9 @@ class OrderListSerializer(serializers.ModelSerializer):
     customer = serializers.SerializerMethodField()
     rm = serializers.SerializerMethodField()
     orderDate = serializers.DateTimeField(source="created_at", read_only=True)
+    customerReceivedAt = serializers.DateTimeField(
+        source="customer_received_at", read_only=True, allow_null=True
+    )
     totalProducts = serializers.SerializerMethodField()
     orderValue = serializers.SerializerMethodField()
     status = serializers.SerializerMethodField()
@@ -758,5 +762,22 @@ class OrderShippedSerializer(serializers.Serializer):
 
     def validate_date(self, value):
         if value and value > timezone.now():
+            raise serializers.ValidationError("The date cannot be in the future.")
+        return value
+
+
+class OrderCustomerReceivedSerializer(serializers.Serializer):
+    received = serializers.BooleanField()
+    date = serializers.DateTimeField(
+        required=False,
+        allow_null=True,
+        error_messages={
+            "invalid": "Enter a valid date and time in ISO-8601 format, e.g. 2026-12-07T06:30:00Z.",
+        },
+    )
+
+    def validate_date(self, value):
+        # A few minutes of tolerance for browser/server clock differences.
+        if value and value > timezone.now() + timedelta(minutes=5):
             raise serializers.ValidationError("The date cannot be in the future.")
         return value

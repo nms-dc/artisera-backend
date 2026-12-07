@@ -1372,6 +1372,7 @@ class GalleryOrderReceivedView(APIView):
                 text = f"Order {order.order_number} marked as received."
             else:
                 order.received_at = None
+                order.customer_received_at = None
                 order.shipment_status = "In Transit"
                 title = "Delivery Reverted"
                 text = f"Order {order.order_number} set back to In Transit."
@@ -1920,6 +1921,55 @@ class GalleryOrderShippedView(APIView):
                 order.shipped_at = None
                 title = "Shipped Status Cleared"
                 text = f"Shipped status cleared for order {order.order_number}."
+
+            order.save()
+
+            OrderLog.objects.create(
+                order=order, title=title, text=text, created_by=user
+            )
+
+        order = load_order_for(user, pk)
+        return Response(OrderDetailSerializer(order, context={"request": request}).data)
+
+
+class GalleryOrderCustomerReceivedView(APIView):
+    """
+    POST /api/v1/gallery/orders/{id}/customer-received/
+    Body: {"received": true, "date": "<ISO-8601 UTC>"?}  or  {"received": false}
+    Permission: orders.edit
+    Separate from /received/ (which is "Delivered by courier").
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        user = request.user
+        require_permission(user, "orders", "edit")
+
+        serializer = OrderCustomerReceivedSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        load_order_for(user, pk)  # 404 unknown, 403 for a non-owner RM
+
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=pk)
+
+            if data["received"]:
+                now = timezone.now()
+                received_at = (data.get("date") or now).astimezone(dt.timezone.utc)
+                if (
+                    received_at > now
+                ):  # within the clock tolerance: never store the future
+                    received_at = now
+
+                order.customer_received_at = received_at
+                title = "Order Received by Customer"
+                text = f"Order {order.order_number} marked as received by customer."
+            else:
+                order.customer_received_at = None
+                title = "Received Status Cleared"
+                text = "Received status cleared."
 
             order.save()
 
