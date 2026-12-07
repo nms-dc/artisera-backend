@@ -65,6 +65,7 @@ from .serializers import (
     SaleDetailSerializer,
     OrderShippedSerializer,
     DashboardOrderSerializer,
+    OrderCustomerReceivedSerializer,
 )
 from rest_framework.parsers import FormParser, MultiPartParser
 from .models import Order, OrderLog, OrderMedia, OrderProduct, SaleEmailStatus, SaleLog
