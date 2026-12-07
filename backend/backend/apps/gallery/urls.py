@@ -27,6 +27,7 @@ from .views import (
     GalleryCertificateExportView,
     GallerySaleDetailView,
     GalleryOrderShippedView,
+    GalleryOrderCustomerReceivedView,
 )
 
 urlpatterns = [
@@ -135,5 +136,10 @@ urlpatterns = [
         "orders/<uuid:pk>/shipped/",
         GalleryOrderShippedView.as_view(),
         name="gallery-order-shipped",
+    ),
+    path(
+        "orders/<uuid:pk>/customer-received/",
+        GalleryOrderCustomerReceivedView.as_view(),
+        name="gallery-order-customer-received",
     ),
 ]

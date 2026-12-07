@@ -79,6 +79,7 @@ class Order(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     certificate_included = models.BooleanField(default=False)
     invoice_included = models.BooleanField(default=False)
+    customer_received_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
