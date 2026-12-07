@@ -66,6 +66,7 @@ class OrderListSerializer(serializers.ModelSerializer):
             "orderValue",
             "status",
             "certificateSeparately",
+            "customerReceivedAt",
         ]
 
     def get_customer(self, obj):
