@@ -35,6 +35,7 @@ from accounts.models import User, RM_ROLE_ID
 from .serializers import InquiryAssignSerializer  # add to your existing import list
 from .models import Inquiry, InquiryActivity, Sale, SaleProduct
 from .serializers import InquiryWonSerializer
+import re
 
 MAX_PAGE_SIZE = 100
 
