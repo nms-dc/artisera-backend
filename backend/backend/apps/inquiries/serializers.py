@@ -15,6 +15,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Count, Q, Sum
+import re
 
 CUSTOMER_PROSPECT = "Prospect"
 CUSTOMER_REPEAT_PROSPECT = "Repeat Prospect"
