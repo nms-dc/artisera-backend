@@ -17,6 +17,14 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Count, Q, Sum
 import re
 
+# Stored action -> value shown in the API. Anything not listed is returned as stored.
+ACTIVITY_KIND_DISPLAY = {
+    "touchbase": "Touchbase",
+    "created": "Created",
+}
+
+_TOUCHBASE_REMARK_SEP = " | Remark: "
+
 CUSTOMER_PROSPECT = "Prospect"
 CUSTOMER_REPEAT_PROSPECT = "Repeat Prospect"
 CUSTOMER_CLIENT = "Client"
@@ -389,7 +397,7 @@ class InquiryStatusSerializer(serializers.Serializer):
 
 class InquiryActivitySerializer(serializers.ModelSerializer):
     inquiryId = serializers.SerializerMethodField()
-    kind = serializers.CharField(source="action", read_only=True)
+    kind = serializers.SerializerMethodField()
     method = serializers.SerializerMethodField()
     text = serializers.CharField(source="description", read_only=True)
     notes = serializers.SerializerMethodField()
@@ -413,17 +421,48 @@ class InquiryActivitySerializer(serializers.ModelSerializer):
             "at",
         ]
 
+    @staticmethod
+    def _touchbase_text_parts(obj):
+        """
+        (notes, remark) read from the description of a touchbase row, for rows
+        saved before notes/remark were kept in metadata. Format:
+        'Touchbase recorded via <method>[: <notes>][ | Remark: <remark>]'
+        """
+        if obj.action != "touchbase":
+            return "", ""
+        method = (obj.metadata or {}).get("method") or ""
+        prefix = f"Touchbase recorded via {method}"
+        text = obj.description or ""
+        if not text.startswith(prefix):
+            return "", ""
+
+        rest = text[len(prefix) :]
+        remark = ""
+        if _TOUCHBASE_REMARK_SEP in rest:
+            rest, remark = rest.split(_TOUCHBASE_REMARK_SEP, 1)
+        notes = rest[2:] if rest.startswith(": ") else ""
+        return notes.strip(), remark.strip()
+
     def get_inquiryId(self, obj):
         return str(obj.inquiry_id)
+
+    def get_kind(self, obj):
+        return ACTIVITY_KIND_DISPLAY.get(obj.action, obj.action)
 
     def get_method(self, obj):
         return (obj.metadata or {}).get("method")
 
     def get_notes(self, obj):
-        return (obj.metadata or {}).get("notes") or None
+        value = (obj.metadata or {}).get("notes")
+        if not value:
+            value = self._touchbase_text_parts(obj)[0]
+        return value or None
 
     def get_remark(self, obj):
-        return (obj.metadata or {}).get("remark") or None
+        value = (obj.metadata or {}).get("remark")
+        if not value:
+            value = self._touchbase_text_parts(obj)[1]
+        return value or None
 
     def get_nextFollowUp(self, obj):
         return (obj.metadata or {}).get("nextFollowUp")

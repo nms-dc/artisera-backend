@@ -36,6 +36,7 @@ from .serializers import InquiryAssignSerializer  # add to your existing import 
 from .models import Inquiry, InquiryActivity, Sale, SaleProduct
 from .serializers import InquiryWonSerializer
 import re
+from django.core.exceptions import ValidationError
 
 MAX_PAGE_SIZE = 100
 
@@ -1167,22 +1168,21 @@ class MasterListView(APIView):
         # ==================================================
         # ARTISTS
         # ==================================================
+        # ==================================================
+        # ARTISTS  (category is optional; only the name is required)
+        # ==================================================
         if kind == "artists":
+            category = None
             category_id = request.data.get("categoryId")
 
-            if not category_id:
-                return Response(
-                    {"categoryId": ["This field is required."]},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            try:
-                category = Category.objects.get(pk=category_id)
-            except Category.DoesNotExist:
-                return Response(
-                    {"categoryId": ["Category does not exist."]},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            if category_id:
+                try:
+                    category = Category.objects.get(pk=category_id)
+                except (Category.DoesNotExist, ValueError, ValidationError):
+                    return Response(
+                        {"categoryId": ["Category does not exist."]},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
             if Artist.objects.filter(
                 category=category,
@@ -1204,14 +1204,15 @@ class MasterListView(APIView):
                 {
                     "id": str(artist.id),
                     "name": artist.name,
-                    "categoryId": str(artist.category_id),
-                    "categoryName": category.name,
+                    "categoryId": (
+                        str(artist.category_id) if artist.category_id else None
+                    ),
+                    "categoryName": category.name if category else None,
                     "nationality": artist.nationality,
                     "status": "Active",
                 },
                 status=status.HTTP_201_CREATED,
             )
-
         return Response(
             {"detail": "Unknown master."},
             status=status.HTTP_404_NOT_FOUND,

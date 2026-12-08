@@ -1,6 +1,4 @@
 from datetime import timedelta
-
-from django.db.models import Count, Sum
 from django.db.models.functions import TruncWeek
 from django.utils import timezone
 from decimal import Decimal
