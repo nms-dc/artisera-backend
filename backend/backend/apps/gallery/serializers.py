@@ -15,6 +15,7 @@ from .services import COURIERS, PACKAGING_TYPES
 from .services import COURIERS, PACKAGING_TYPES, SHIPMENT_STATUSES
 import os
 from datetime import timedelta
+from .services import derive_shipment_status
 
 # Starting lists; the spec only shows "Tube" and "DHL". Edit here to change them.
 PACKAGING_TYPES = [
@@ -637,7 +638,7 @@ class ShipmentRowSerializer(serializers.ModelSerializer):
         return obj.waybill or None
 
     def get_status(self, obj):
-        return obj.shipment_status or None
+        return derive_shipment_status(obj)
 
 
 class ShipmentStatusSerializer(serializers.Serializer):
