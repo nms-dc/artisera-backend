@@ -15,25 +15,65 @@ PREPARATION = "Preparation"
 PACKING_DISPATCH = "Packing & Dispatch"
 SHIPPED = "Shipped"
 DELIVERED = "Delivered"
+RECEIVED = "Received"
+# Received (by the customer) comes first and is independent of Delivered.
+RECEIVED_Q = Q(customer_received_at__isnull=False)
+# Delivered by the courier, before the Received override is applied.
+_DELIVERED_BASE_Q = Q(received_at__isnull=False) | Q(shipment_status=DELIVERED)
 
-DELIVERED_Q = Q(received_at__isnull=False) | Q(shipment_status=DELIVERED)
-SHIPPED_Q = ~DELIVERED_Q & Q(actual_dispatch_date__isnull=False)
-PACKING_Q = ~DELIVERED_Q & Q(actual_dispatch_date__isnull=True, ready_for_packing=True)
-PREPARATION_Q = ~DELIVERED_Q & Q(
-    actual_dispatch_date__isnull=True, ready_for_packing=False
+DELIVERED_Q = ~RECEIVED_Q & _DELIVERED_BASE_Q
+SHIPPED_Q = ~RECEIVED_Q & ~_DELIVERED_BASE_Q & Q(actual_dispatch_date__isnull=False)
+PACKING_Q = (
+    ~RECEIVED_Q
+    & ~_DELIVERED_BASE_Q
+    & Q(actual_dispatch_date__isnull=True, ready_for_packing=True)
+)
+PREPARATION_Q = (
+    ~RECEIVED_Q
+    & ~_DELIVERED_BASE_Q
+    & Q(actual_dispatch_date__isnull=True, ready_for_packing=False)
 )
 
 CERTIFICATE_PENDING_Q = Q(
     sale__certificate_plan=SEPARATE_CERTIFICATE_PLAN,
     certificate_sent_at__isnull=True,
 )
-RECEIVED_Q = Q(customer_received_at__isnull=False)
+
 
 IN_STOCK_STATUS = "In Stock"
 
 
+# Derived order statuses
+PREPARATION = "Preparation"
+PACKING_DISPATCH = "Packing & Dispatch"
+SHIPPED = "Shipped"
+DELIVERED = "Delivered"
+RECEIVED = "Received"
+
+# Received (by the customer) comes first and is independent of Delivered.
+RECEIVED_Q = Q(customer_received_at__isnull=False)
+
+# Delivered by the courier, before the Received override is applied.
+_DELIVERED_BASE_Q = Q(received_at__isnull=False) | Q(shipment_status=DELIVERED)
+
+DELIVERED_Q = ~RECEIVED_Q & _DELIVERED_BASE_Q
+SHIPPED_Q = ~RECEIVED_Q & ~_DELIVERED_BASE_Q & Q(actual_dispatch_date__isnull=False)
+PACKING_Q = (
+    ~RECEIVED_Q
+    & ~_DELIVERED_BASE_Q
+    & Q(actual_dispatch_date__isnull=True, ready_for_packing=True)
+)
+PREPARATION_Q = (
+    ~RECEIVED_Q
+    & ~_DELIVERED_BASE_Q
+    & Q(actual_dispatch_date__isnull=True, ready_for_packing=False)
+)
+
+
 def derive_status(order):
     """Python twin of the Q objects above; keep the two in sync."""
+    if order.customer_received_at:
+        return RECEIVED
     if order.received_at or order.shipment_status == DELIVERED:
         return DELIVERED
     if order.actual_dispatch_date:
