@@ -41,6 +41,80 @@ from django.core.exceptions import ValidationError
 MAX_PAGE_SIZE = 100
 
 
+def artist_payload(obj):
+    """One artist, the same shape in the list, detail, create and edit responses."""
+    return {
+        "id": str(obj.id),
+        "name": obj.name,
+        "categoryId": str(obj.category_id) if obj.category_id else None,
+        "categoryName": obj.category.name if obj.category_id else None,
+        "subcategoryId": str(obj.subcategory_id) if obj.subcategory_id else None,
+        "subcategoryName": obj.subcategory.name if obj.subcategory_id else None,
+        "nationality": obj.nationality,
+        "status": "Active" if obj.is_active else "Inactive",
+    }
+
+
+def resolve_artist_links(data, current_category=None, current_subcategory=None):
+    """
+    Work out an artist's category and subcategory from a request body.
+    Key left out = keep the current value; null or "" = clear it.
+    Returns (category, subcategory, errors).
+    """
+    errors = {}
+    category = current_category
+    subcategory = current_subcategory
+
+    if "categoryId" in data:
+        value = data["categoryId"]
+        if value in (None, ""):
+            category = None
+        else:
+            try:
+                category = Category.objects.get(pk=value)
+            except (Category.DoesNotExist, ValueError, ValidationError):
+                errors["categoryId"] = ["Category does not exist."]
+
+    if "subcategoryId" in data:
+        value = data["subcategoryId"]
+        if value in (None, ""):
+            subcategory = None
+        else:
+            try:
+                subcategory = Subcategory.objects.select_related("category").get(
+                    pk=value
+                )
+            except (Subcategory.DoesNotExist, ValueError, ValidationError):
+                errors["subcategoryId"] = ["Subcategory does not exist."]
+
+    if errors:
+        return None, None, errors
+
+    # Clearing the category also clears the subcategory unless one was sent.
+    if "categoryId" in data and category is None and "subcategoryId" not in data:
+        subcategory = None
+
+    if subcategory is not None:
+        if category is None:
+            category = (
+                subcategory.category
+            )  # only a subcategory given: take its category
+        elif subcategory.category_id != category.id:
+            if "subcategoryId" in data:
+                return (
+                    None,
+                    None,
+                    {
+                        "subcategoryId": [
+                            "Subcategory does not belong to the selected category."
+                        ]
+                    },
+                )
+            subcategory = None  # category changed; the old subcategory no longer fits
+
+    return category, subcategory, {}
+
+
 def _parse_value_band(band):
     """
     Accepts "min-max" (e.g. "50000-200000") or "min+" (e.g. "500000+").
@@ -1034,7 +1108,7 @@ class MasterListView(APIView):
         # ARTISTS
         # ==================================================
         elif kind == "artists":
-            queryset = Artist.objects.select_related("category").all()
+            queryset = Artist.objects.select_related("category", "subcategory").all()
 
             if q:
                 queryset = queryset.filter(name__icontains=q)
@@ -1052,18 +1126,7 @@ class MasterListView(APIView):
             paginator = Paginator(queryset, page_size)
             page_obj = paginator.get_page(page)
 
-            results = [
-                {
-                    "id": str(obj.id),
-                    "name": obj.name,
-                    "categoryId": (str(obj.category_id) if obj.category_id else None),
-                    "categoryName": (obj.category.name if obj.category_id else None),
-                    "nationality": obj.nationality,
-                    "status": ("Active" if obj.is_active else "Inactive"),
-                }
-                for obj in page_obj.object_list
-            ]
-
+            results = [artist_payload(obj) for obj in page_obj.object_list]
         else:
             return Response(
                 {"detail": "Unknown master."},
@@ -1171,18 +1234,13 @@ class MasterListView(APIView):
         # ==================================================
         # ARTISTS  (category is optional; only the name is required)
         # ==================================================
+        # ==================================================
+        # ARTISTS  (category and subcategory optional; only the name is required)
+        # ==================================================
         if kind == "artists":
-            category = None
-            category_id = request.data.get("categoryId")
-
-            if category_id:
-                try:
-                    category = Category.objects.get(pk=category_id)
-                except (Category.DoesNotExist, ValueError, ValidationError):
-                    return Response(
-                        {"categoryId": ["Category does not exist."]},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+            category, subcategory, errors = resolve_artist_links(request.data)
+            if errors:
+                return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
             if Artist.objects.filter(
                 category=category,
@@ -1196,23 +1254,13 @@ class MasterListView(APIView):
             artist = Artist.objects.create(
                 name=name,
                 category=category,
+                subcategory=subcategory,
                 nationality=request.data.get("nationality", ""),
                 is_active=True,
             )
 
-            return Response(
-                {
-                    "id": str(artist.id),
-                    "name": artist.name,
-                    "categoryId": (
-                        str(artist.category_id) if artist.category_id else None
-                    ),
-                    "categoryName": category.name if category else None,
-                    "nationality": artist.nationality,
-                    "status": "Active",
-                },
-                status=status.HTTP_201_CREATED,
-            )
+            return Response(artist_payload(artist), status=status.HTTP_201_CREATED)
+
         return Response(
             {"detail": "Unknown master."},
             status=status.HTTP_404_NOT_FOUND,
@@ -1274,8 +1322,11 @@ class MasterDetailView(APIView):
         # ARTIST
         # ==============================================
         if kind == "artists":
+
             try:
-                obj = Artist.objects.select_related("category").get(pk=pk)
+                obj = Artist.objects.select_related("category", "subcategory").get(
+                    pk=pk
+                )
             except Artist.DoesNotExist:
                 return Response(
                     {"detail": "Record not found."},
@@ -1416,27 +1467,20 @@ class MasterDetailView(APIView):
         # ==================================================
         if kind == "artists":
             try:
-                obj = Artist.objects.select_related("category").get(pk=pk)
+                obj = Artist.objects.select_related("category", "subcategory").get(
+                    pk=pk
+                )
             except Artist.DoesNotExist:
                 return Response(
                     {"detail": "Record not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            new_category = obj.category
-
-            if "categoryId" in request.data:
-                category_id = request.data["categoryId"]
-                if category_id in (None, ""):
-                    new_category = None  # explicitly cleared
-                else:
-                    try:
-                        new_category = Category.objects.get(pk=category_id)
-                    except (Category.DoesNotExist, ValueError, ValidationError):
-                        return Response(
-                            {"categoryId": ["Category does not exist."]},
-                            status=status.HTTP_400_BAD_REQUEST,
-                        )
+            new_category, new_subcategory, errors = resolve_artist_links(
+                request.data, obj.category, obj.subcategory
+            )
+            if errors:
+                return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
             name = request.data.get("name", obj.name).strip()
 
@@ -1455,6 +1499,7 @@ class MasterDetailView(APIView):
 
             obj.name = name
             obj.category = new_category
+            obj.subcategory = new_subcategory
 
             if "nationality" in request.data:
                 obj.nationality = request.data["nationality"]
