@@ -1,4 +1,4 @@
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -159,6 +159,7 @@ class GalleryDashboardView(APIView):
             packingDispatch=Count("id", filter=PACKING_Q),
             shipped=Count("id", filter=SHIPPED_Q),
             delivered=Count("id", filter=DELIVERED_Q),
+            customerReceived=Count("id", filter=Q(customer_received_at__isnull=False)),
             certificatesPending=Count("id", filter=CERTIFICATE_PENDING_Q),
         )
 

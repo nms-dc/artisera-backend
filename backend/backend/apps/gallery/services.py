@@ -27,6 +27,7 @@ CERTIFICATE_PENDING_Q = Q(
     sale__certificate_plan=SEPARATE_CERTIFICATE_PLAN,
     certificate_sent_at__isnull=True,
 )
+RECEIVED_Q = Q(customer_received_at__isnull=False)
 
 IN_STOCK_STATUS = "In Stock"
 
@@ -112,6 +113,7 @@ ORDER_LIST_STATUS_FILTERS = {
     "Shipped": SHIPPED_Q,
     "Dispatched": SHIPPED_Q,
     "Delivered": DELIVERED_Q,
+    "Received": RECEIVED_Q,
 }
 
 
