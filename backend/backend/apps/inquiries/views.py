@@ -1411,6 +1411,9 @@ class MasterDetailView(APIView):
         # ==================================================
         # ARTIST
         # ==================================================
+        # ==================================================
+        # ARTIST  (category is optional; omit it to leave it unchanged)
+        # ==================================================
         if kind == "artists":
             try:
                 obj = Artist.objects.select_related("category").get(pk=pk)
@@ -1423,13 +1426,17 @@ class MasterDetailView(APIView):
             new_category = obj.category
 
             if "categoryId" in request.data:
-                try:
-                    new_category = Category.objects.get(pk=request.data["categoryId"])
-                except Category.DoesNotExist:
-                    return Response(
-                        {"categoryId": ["Category does not exist."]},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+                category_id = request.data["categoryId"]
+                if category_id in (None, ""):
+                    new_category = None  # explicitly cleared
+                else:
+                    try:
+                        new_category = Category.objects.get(pk=category_id)
+                    except (Category.DoesNotExist, ValueError, ValidationError):
+                        return Response(
+                            {"categoryId": ["Category does not exist."]},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
 
             name = request.data.get("name", obj.name).strip()
 
@@ -1461,13 +1468,12 @@ class MasterDetailView(APIView):
                 {
                     "id": str(obj.id),
                     "name": obj.name,
-                    "categoryId": str(obj.category_id),
-                    "categoryName": obj.category.name,
+                    "categoryId": str(obj.category_id) if obj.category_id else None,
+                    "categoryName": obj.category.name if obj.category else None,
                     "nationality": obj.nationality,
                     "status": "Active" if obj.is_active else "Inactive",
                 }
             )
-
         return Response(
             {"detail": "Unknown master."},
             status=status.HTTP_404_NOT_FOUND,
