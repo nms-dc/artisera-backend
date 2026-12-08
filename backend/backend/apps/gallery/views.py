@@ -87,6 +87,7 @@ from .services import (
     sale_email_confirmed,
     ORDER_LIST_STATUS_FILTERS,
     SHIPMENT_STATUSES,
+    RECEIVED_Q,
 )
 import datetime as dt
 
@@ -164,7 +165,7 @@ class GalleryDashboardView(APIView):
         )
 
         # ---- Attention orders: not Delivered, newest first ----
-        attention_orders = orders.exclude(DELIVERED_Q)
+        attention_orders = orders.exclude(DELIVERED_Q | RECEIVED_Q)
         attention_orders_top = (
             attention_orders.select_related(
                 "sale__inquiry__customer", "sale__inquiry__rm"
