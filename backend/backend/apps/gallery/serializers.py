@@ -15,6 +15,7 @@ from .services import COURIERS, PACKAGING_TYPES
 from .services import COURIERS, PACKAGING_TYPES, SHIPMENT_STATUSES
 import os
 from datetime import timedelta
+from .services import derive_shipment_status
 
 # Starting lists; the spec only shows "Tube" and "DHL". Edit here to change them.
 PACKAGING_TYPES = [
@@ -574,20 +575,10 @@ class OrderReceivedSerializer(serializers.Serializer):
     received = serializers.BooleanField()
     date = serializers.DateField(required=False, allow_null=True)
 
-    def validate_date(self, value):
-        if value and value > timezone.localdate():
-            raise serializers.ValidationError("The date cannot be in the future.")
-        return value
-
 
 class OrderCertificateSentSerializer(serializers.Serializer):
     sent = serializers.BooleanField()
     date = serializers.DateField(required=False, allow_null=True)
-
-    def validate_date(self, value):
-        if value and value > timezone.localdate():
-            raise serializers.ValidationError("The date cannot be in the future.")
-        return value
 
 
 class ShipmentRowSerializer(serializers.ModelSerializer):
@@ -637,7 +628,7 @@ class ShipmentRowSerializer(serializers.ModelSerializer):
         return obj.waybill or None
 
     def get_status(self, obj):
-        return obj.shipment_status or None
+        return derive_shipment_status(obj)
 
 
 class ShipmentStatusSerializer(serializers.Serializer):
@@ -776,9 +767,3 @@ class OrderCustomerReceivedSerializer(serializers.Serializer):
             "invalid": "Enter a valid date and time in ISO-8601 format, e.g. 2026-12-07T06:30:00Z.",
         },
     )
-
-    def validate_date(self, value):
-        # A few minutes of tolerance for browser/server clock differences.
-        if value and value > timezone.now() + timedelta(minutes=5):
-            raise serializers.ValidationError("The date cannot be in the future.")
-        return value

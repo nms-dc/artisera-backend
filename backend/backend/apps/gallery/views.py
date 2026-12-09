@@ -88,6 +88,8 @@ from .services import (
     ORDER_LIST_STATUS_FILTERS,
     SHIPMENT_STATUSES,
     RECEIVED_Q,
+    SHIPMENT_STATUS_FILTERS,
+    derive_shipment_status,
 )
 import datetime as dt
 
@@ -1518,7 +1520,7 @@ class GalleryShipmentListView(APIView):
             queryset = queryset.filter(courier__iexact=courier)
 
         if status_value:
-            queryset = queryset.filter(shipment_status=status_value)
+            queryset = queryset.filter(SHIPMENT_STATUS_FILTERS[status_value])
 
         q = (params.get("q") or "").strip()
         if q:
@@ -1622,8 +1624,9 @@ class GalleryShipmentExportView(GalleryShipmentListView):
 class GalleryShipmentStatusView(APIView):
     """
     PATCH /api/v1/gallery/shipments/{id}/status/     (id = order id)
-    Body: {"status": "In Transit" | "Delivered"}
-    Permission: shipments.edit
+    Body: {"status": "In Transit" | "Delivered" | "Received"}
+    "Received" sets customerReceivedAt, the same field as
+    /orders/{id}/customer-received/.  Permission: shipments.edit
     """
 
     permission_classes = [IsAuthenticated]
@@ -1647,24 +1650,35 @@ class GalleryShipmentStatusView(APIView):
                     status=status.HTTP_409_CONFLICT,
                 )
 
-            if order.shipment_status != new_status:
-                previous = order.shipment_status or "-"
+            current = derive_shipment_status(order)
+
+            if current != new_status:
+                previous = current or "-"
                 now = timezone.now()
 
-                order.shipment_status = new_status
-                order.shipment_status_updated_at = now
-                if new_status == "Delivered":
-                    if order.received_at is None:
-                        order.received_at = now
+                if new_status == "Received":
+                    # Customer confirmed. Courier delivery state is left as it is.
+                    order.customer_received_at = now
+                    order.shipment_status_updated_at = now
+                    title = "Order Received by Customer"
+                    text = f"Order {order.order_number} marked as received by customer."
                 else:
-                    order.received_at = None
+                    # Moving to In Transit / Delivered also clears "Received".
+                    order.customer_received_at = None
+                    order.shipment_status = new_status
+                    order.shipment_status_updated_at = now
+                    if new_status == "Delivered":
+                        if order.received_at is None:
+                            order.received_at = now
+                    else:
+                        order.received_at = None
+                    title = "Shipment Updated"
+                    text = f"Shipment status changed from {previous} to {new_status}."
+
                 order.save()
 
                 OrderLog.objects.create(
-                    order=order,
-                    title="Shipment Updated",
-                    text=f"Shipment status changed from {previous} to {new_status}.",
-                    created_by=user,
+                    order=order, title=title, text=text, created_by=user
                 )
 
                 if new_status == "Delivered":
@@ -1961,10 +1975,6 @@ class GalleryOrderCustomerReceivedView(APIView):
             if data["received"]:
                 now = timezone.now()
                 received_at = (data.get("date") or now).astimezone(dt.timezone.utc)
-                if (
-                    received_at > now
-                ):  # within the clock tolerance: never store the future
-                    received_at = now
 
                 order.customer_received_at = received_at
                 title = "Order Received by Customer"

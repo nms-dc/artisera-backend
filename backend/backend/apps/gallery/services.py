@@ -176,4 +176,20 @@ PACKAGING_TYPES = [
     "Other",
 ]
 COURIERS = ["DHL", "FedEx", "UPS", "BlueDart", "DTDC", "India Post", "Other"]
-SHIPMENT_STATUSES = ("In Transit", "Delivered")
+SHIPMENT_STATUSES = ("In Transit", "Delivered", "Received")
+
+# Received (customer confirmed) wins over Delivered (courier delivered).
+_SHIPMENT_RECEIVED_Q = Q(customer_received_at__isnull=False)
+
+SHIPMENT_STATUS_FILTERS = {
+    "Received": _SHIPMENT_RECEIVED_Q,
+    "Delivered": ~_SHIPMENT_RECEIVED_Q & Q(shipment_status="Delivered"),
+    "In Transit": ~_SHIPMENT_RECEIVED_Q & Q(shipment_status="In Transit"),
+}
+
+
+def derive_shipment_status(order):
+    """Status shown on the Shipments page. Python twin of SHIPMENT_STATUS_FILTERS."""
+    if order.customer_received_at:
+        return "Received"
+    return order.shipment_status or None

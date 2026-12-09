@@ -966,7 +966,9 @@ class MasterOptionsView(APIView):
             )
 
         if kind == "artists":
-            queryset = Artist.objects.filter(is_active=True).select_related("category")
+            queryset = Artist.objects.filter(is_active=True).select_related(
+                "category", "subcategory"
+            )
 
             if category_id:
                 queryset = queryset.filter(category_id=category_id)
@@ -978,8 +980,13 @@ class MasterOptionsView(APIView):
                     {
                         "id": str(obj.id),
                         "name": obj.name,
-                        "categoryId": (
-                            str(obj.category_id) if obj.category_id else None
+                        "categoryId": str(obj.category_id) if obj.category_id else None,
+                        "categoryName": obj.category.name if obj.category else None,
+                        "subcategoryId": (
+                            str(obj.subcategory_id) if obj.subcategory_id else None
+                        ),
+                        "subcategoryName": (
+                            obj.subcategory.name if obj.subcategory else None
                         ),
                     }
                     for obj in queryset
@@ -1009,6 +1016,7 @@ class MasterOptionsView(APIView):
             name=data["name"],
             category_id=data.get("categoryId"),
             nationality=data.get("nationality", ""),
+            subcategory_id=data.get("subcategoryId"),
         )
 
         return Response(
@@ -1016,8 +1024,80 @@ class MasterOptionsView(APIView):
                 "id": str(artist.id),
                 "name": artist.name,
                 "categoryId": str(artist.category_id) if artist.category_id else None,
+                "subcategoryId": (
+                    str(artist.subcategory_id) if artist.subcategory_id else None
+                ),
             },
             status=status.HTTP_201_CREATED,
+        )
+
+    def patch(self, request, kind):
+        if not request.user.can("masters", "edit"):
+            raise PermissionDenied("You do not have permission to do this.")
+
+        if kind != "artists":
+            return Response(
+                {"detail": "Unknown master."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        artist_id = request.data.get("id")
+
+        if not artist_id:
+            return Response(
+                {"detail": "Artist ID is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            artist = Artist.objects.get(id=artist_id)
+        except Artist.DoesNotExist:
+            return Response(
+                {"detail": "Artist not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = ArtistCreateSerializer(
+            artist,
+            data=request.data,
+            partial=True,
+        )
+
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        if "name" in data:
+            artist.name = data["name"]
+
+        if "categoryId" in data:
+            artist.category_id = data["categoryId"]
+
+        if "subcategoryId" in data:
+            artist.subcategory_id = data["subcategoryId"]
+
+        if "nationality" in data:
+            artist.nationality = data["nationality"]
+
+        artist.save()
+
+        artist = Artist.objects.select_related("category", "subcategory").get(
+            id=artist.id
+        )
+
+        return Response(
+            {
+                "id": str(artist.id),
+                "name": artist.name,
+                "categoryId": str(artist.category_id) if artist.category_id else None,
+                "categoryName": artist.category.name if artist.category else None,
+                "subcategoryId": (
+                    str(artist.subcategory_id) if artist.subcategory_id else None
+                ),
+                "subcategoryName": (
+                    artist.subcategory.name if artist.subcategory else None
+                ),
+            },
+            status=status.HTTP_200_OK,
         )
 
 
@@ -1322,7 +1402,6 @@ class MasterDetailView(APIView):
         # ARTIST
         # ==============================================
         if kind == "artists":
-
             try:
                 obj = Artist.objects.select_related("category", "subcategory").get(
                     pk=pk
@@ -1333,16 +1412,7 @@ class MasterDetailView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            return Response(
-                {
-                    "id": str(obj.id),
-                    "name": obj.name,
-                    "categoryId": (str(obj.category_id) if obj.category_id else None),
-                    "categoryName": (obj.category.name if obj.category_id else None),
-                    "nationality": obj.nationality,
-                    "status": ("Active" if obj.is_active else "Inactive"),
-                }
-            )
+            return Response(artist_payload(obj))
 
         return Response(
             {"detail": "Unknown master."},
@@ -1509,16 +1579,7 @@ class MasterDetailView(APIView):
 
             obj.save()
 
-            return Response(
-                {
-                    "id": str(obj.id),
-                    "name": obj.name,
-                    "categoryId": str(obj.category_id) if obj.category_id else None,
-                    "categoryName": obj.category.name if obj.category else None,
-                    "nationality": obj.nationality,
-                    "status": "Active" if obj.is_active else "Inactive",
-                }
-            )
+            return Response(artist_payload(obj))
         return Response(
             {"detail": "Unknown master."},
             status=status.HTTP_404_NOT_FOUND,

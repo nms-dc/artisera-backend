@@ -1079,22 +1079,73 @@ class InquiryStatusSerializer(serializers.Serializer):
 
 class ArtistCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=150)
+
     categoryId = serializers.UUIDField(required=False, allow_null=True)
+
+    subcategoryId = serializers.UUIDField(required=False, allow_null=True)
+
     nationality = serializers.CharField(
         max_length=100, required=False, allow_blank=True
     )
 
     def validate_name(self, value):
         value = value.strip()
+
         if not value:
             raise serializers.ValidationError("This field may not be blank.")
-        if Artist.objects.filter(name__iexact=value).exists():
+
+        queryset = Artist.objects.filter(name__iexact=value)
+
+        # Exclude the current artist during updates.
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+
+        if queryset.exists():
             raise serializers.ValidationError(
                 "An artist with this name already exists."
             )
+
         return value
 
     def validate_categoryId(self, value):
         if value and not Category.objects.filter(id=value, is_active=True).exists():
             raise serializers.ValidationError("Category does not exist.")
+
         return value
+
+    def validate_subcategoryId(self, value):
+        if value and not Subcategory.objects.filter(id=value, is_active=True).exists():
+            raise serializers.ValidationError("Subcategory does not exist.")
+
+        return value
+
+    def validate(self, attrs):
+        category_id = attrs.get(
+            "categoryId", self.instance.category_id if self.instance else None
+        )
+
+        subcategory_id = attrs.get(
+            "subcategoryId", self.instance.subcategory_id if self.instance else None
+        )
+
+        if subcategory_id:
+            subcategory = Subcategory.objects.filter(
+                id=subcategory_id, is_active=True
+            ).first()
+
+            if not category_id:
+                raise serializers.ValidationError(
+                    {"subcategoryId": "Please select a category."}
+                )
+
+            if str(subcategory.category_id) != str(category_id):
+                raise serializers.ValidationError(
+                    {
+                        "subcategoryId": (
+                            "Selected subcategory does not belong "
+                            "to the selected category."
+                        )
+                    }
+                )
+
+        return attrs
