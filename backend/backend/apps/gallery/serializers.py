@@ -575,20 +575,10 @@ class OrderReceivedSerializer(serializers.Serializer):
     received = serializers.BooleanField()
     date = serializers.DateField(required=False, allow_null=True)
 
-    def validate_date(self, value):
-        if value and value > timezone.localdate():
-            raise serializers.ValidationError("The date cannot be in the future.")
-        return value
-
 
 class OrderCertificateSentSerializer(serializers.Serializer):
     sent = serializers.BooleanField()
     date = serializers.DateField(required=False, allow_null=True)
-
-    def validate_date(self, value):
-        if value and value > timezone.localdate():
-            raise serializers.ValidationError("The date cannot be in the future.")
-        return value
 
 
 class ShipmentRowSerializer(serializers.ModelSerializer):
@@ -777,9 +767,3 @@ class OrderCustomerReceivedSerializer(serializers.Serializer):
             "invalid": "Enter a valid date and time in ISO-8601 format, e.g. 2026-12-07T06:30:00Z.",
         },
     )
-
-    def validate_date(self, value):
-        # A few minutes of tolerance for browser/server clock differences.
-        if value and value > timezone.now() + timedelta(minutes=5):
-            raise serializers.ValidationError("The date cannot be in the future.")
-        return value

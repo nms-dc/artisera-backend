@@ -1975,10 +1975,6 @@ class GalleryOrderCustomerReceivedView(APIView):
             if data["received"]:
                 now = timezone.now()
                 received_at = (data.get("date") or now).astimezone(dt.timezone.utc)
-                if (
-                    received_at > now
-                ):  # within the clock tolerance: never store the future
-                    received_at = now
 
                 order.customer_received_at = received_at
                 title = "Order Received by Customer"
