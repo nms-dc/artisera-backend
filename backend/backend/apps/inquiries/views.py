@@ -1402,7 +1402,6 @@ class MasterDetailView(APIView):
         # ARTIST
         # ==============================================
         if kind == "artists":
-
             try:
                 obj = Artist.objects.select_related("category", "subcategory").get(
                     pk=pk
@@ -1413,16 +1412,7 @@ class MasterDetailView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            return Response(
-                {
-                    "id": str(obj.id),
-                    "name": obj.name,
-                    "categoryId": (str(obj.category_id) if obj.category_id else None),
-                    "categoryName": (obj.category.name if obj.category_id else None),
-                    "nationality": obj.nationality,
-                    "status": ("Active" if obj.is_active else "Inactive"),
-                }
-            )
+            return Response(artist_payload(obj))
 
         return Response(
             {"detail": "Unknown master."},
@@ -1589,16 +1579,7 @@ class MasterDetailView(APIView):
 
             obj.save()
 
-            return Response(
-                {
-                    "id": str(obj.id),
-                    "name": obj.name,
-                    "categoryId": str(obj.category_id) if obj.category_id else None,
-                    "categoryName": obj.category.name if obj.category else None,
-                    "nationality": obj.nationality,
-                    "status": "Active" if obj.is_active else "Inactive",
-                }
-            )
+            return Response(artist_payload(obj))
         return Response(
             {"detail": "Unknown master."},
             status=status.HTTP_404_NOT_FOUND,
