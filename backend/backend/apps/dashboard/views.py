@@ -4,11 +4,18 @@ from rest_framework import status
 
 from accounts.models import User, RM_ROLE_ID
 from .permissions import IsAdminUser
-from .services import get_admin_dashboard, get_rm_dashboard, _incoming_consignments
+from .services import (
+    get_admin_dashboard,
+    get_rm_dashboard,
+    _incoming_consignments,
+    _customer_received_count,
+    add_customer_received,
+)
 from .permissions import (
     IsAdminUser,
     IsAdminOrRM,
 )
+from django.core.exceptions import ValidationError
 
 
 class AdminDashboardView(APIView):
@@ -64,4 +71,5 @@ class RMDashboardView(APIView):
 
         data = get_rm_dashboard(rm=rm, range_days=range_days)
         data["incomingConsignments"] = _incoming_consignments(rm=rm)
+        add_customer_received(data, range_days, rm=rm)
         return Response(data)
