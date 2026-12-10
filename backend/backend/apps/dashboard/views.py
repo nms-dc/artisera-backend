@@ -24,10 +24,11 @@ class AdminDashboardView(APIView):
     def get(self, request):
         try:
             range_days = int(request.query_params.get("range", 30))
-        except ValueError:
+        except (TypeError, ValueError):
             range_days = 30
 
         data = get_admin_dashboard(range_days=range_days)
+        add_customer_received(data, range_days)
         return Response(data)
 
 
