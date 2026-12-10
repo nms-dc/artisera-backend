@@ -300,3 +300,27 @@ def _incoming_consignments(rm=None, sales=None):
             for p in rows
         ],
     }
+
+
+def _customer_received_count(range_days, rm=None):
+    """
+    Orders marked received by the customer (customerReceivedAt set), for orders
+    created inside the selected range. With `rm`, only that RM's orders.
+    """
+    from gallery.models import Order  # local import avoids a circular import
+
+    queryset = Order.objects.filter(
+        customer_received_at__isnull=False,
+        created_at__gte=timezone.now() - timedelta(days=range_days),
+    )
+    if rm is not None:
+        queryset = queryset.filter(sale__inquiry__rm=rm)
+    return queryset.count()
+
+
+def add_customer_received(data, range_days, rm=None):
+    """Put the same count in kpis.customerReceived and incomingConsignments.customerReceived."""
+    count = _customer_received_count(range_days, rm=rm)
+    data.setdefault("kpis", {})["customerReceived"] = count
+    data.setdefault("incomingConsignments", {})["customerReceived"] = count
+    return data
