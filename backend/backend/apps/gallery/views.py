@@ -29,6 +29,7 @@ from .models import (
     Package,
     SaleEmailStatus,
     SaleLog,
+    CertificateSnooze,
 )
 from .permissions import require_permission, scope_orders, scope_sales
 import uuid
@@ -66,6 +67,7 @@ from .serializers import (
     OrderShippedSerializer,
     DashboardOrderSerializer,
     OrderCustomerReceivedSerializer,
+    OrderCertificateSnoozeSerializer,
 )
 from rest_framework.parsers import FormParser, MultiPartParser
 from .models import Order, OrderLog, OrderMedia, OrderProduct, SaleEmailStatus, SaleLog
@@ -1988,6 +1990,71 @@ class GalleryOrderCustomerReceivedView(APIView):
 
             OrderLog.objects.create(
                 order=order, title=title, text=text, created_by=user
+            )
+
+        order = load_order_for(user, pk)
+        return Response(OrderDetailSerializer(order, context={"request": request}).data)
+
+
+class GalleryOrderCertificateSnoozeView(APIView):
+    """
+    POST /api/v1/gallery/orders/{id}/certificate-snooze/
+    Body: {"dueDate": "yyyy-MM-dd", "reason": "..."?}
+    Moves the certificate due date; every snooze is kept as history.
+    Gallery Manager and Admin only. Permission: certificates.edit
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        user = request.user
+        require_permission(user, "certificates", "edit")
+        if user.role_id == RM_ROLE_ID:
+            raise PermissionDenied("You do not have permission to do this.")
+
+        serializer = OrderCertificateSnoozeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        due_date = data["dueDate"]
+        reason = (data.get("reason") or "").strip()
+
+        load_order_for(user, pk)  # 404 unknown, 403 for a non-owner RM
+
+        with transaction.atomic():
+            order = Order.objects.select_for_update().select_related("sale").get(pk=pk)
+
+            if order.sale.certificate_plan != SEPARATE_CERTIFICATE_PLAN:
+                return Response(
+                    {"detail": "This sale sends certificates with the shipment."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if order.certificate_sent_at is not None:
+                return Response(
+                    {"detail": "The certificate has already been sent."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            CertificateSnooze.objects.create(
+                order=order,
+                due_date=due_date,
+                previous_due_date=order.certificate_due_date,
+                reason=reason,
+                created_by=user,
+            )
+
+            order.certificate_due_date = due_date
+            order.save()
+
+            formatted = due_date.strftime("%d-%b-%Y")  # 20-Dec-2026
+            OrderLog.objects.create(
+                order=order,
+                title=f"Certificate due date snoozed to {formatted}",
+                text=(
+                    f"Reason: {reason}"
+                    if reason
+                    else f"Certificate due date for order {order.order_number} moved to {formatted}."
+                ),
+                created_by=user,
             )
 
         order = load_order_for(user, pk)

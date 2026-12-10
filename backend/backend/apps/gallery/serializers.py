@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.core.exceptions import ObjectDoesNotExist
-from .models import Order
+from .models import Order, CertificateSnooze
 from .services import (
     SEPARATE_CERTIFICATE_PLAN,
     derive_status,
@@ -350,6 +350,27 @@ class OrderCreateSerializer(serializers.Serializer):
         return value
 
 
+class CertificateSnoozeSerializer(serializers.ModelSerializer):
+    dueDate = serializers.DateField(source="due_date", read_only=True)
+    previousDueDate = serializers.DateField(
+        source="previous_due_date", read_only=True, allow_null=True
+    )
+    reason = serializers.SerializerMethodField()
+    by = serializers.SerializerMethodField()
+    at = serializers.DateTimeField(source="created_at", read_only=True)
+
+    class Meta:
+        model = CertificateSnooze
+        fields = ["dueDate", "previousDueDate", "reason", "by", "at"]
+
+    def get_reason(self, obj):
+        return obj.reason or None
+
+    def get_by(self, obj):
+        user = obj.created_by
+        return {"id": str(user.id), "name": user.name} if user else None
+
+
 class OrderDetailSerializer(OrderListSerializer):
     inquiry = serializers.SerializerMethodField()
     saleDate = serializers.DateTimeField(source="sale.sale_date", read_only=True)
@@ -379,6 +400,12 @@ class OrderDetailSerializer(OrderListSerializer):
     )
     shippedAt = serializers.DateTimeField(
         source="shipped_at", read_only=True, allow_null=True
+    )
+    certificateDueDate = serializers.DateField(
+        source="certificate_due_date", read_only=True, allow_null=True
+    )
+    certificateSnoozes = CertificateSnoozeSerializer(
+        source="certificate_snoozes", many=True, read_only=True
     )
 
     class Meta(OrderListSerializer.Meta):
@@ -767,3 +794,21 @@ class OrderCustomerReceivedSerializer(serializers.Serializer):
             "invalid": "Enter a valid date and time in ISO-8601 format, e.g. 2026-12-07T06:30:00Z.",
         },
     )
+
+
+class OrderCertificateSnoozeSerializer(serializers.Serializer):
+    dueDate = serializers.DateField(
+        error_messages={
+            "invalid": "Enter a valid date in yyyy-MM-dd format.",
+            "required": "The due date is required.",
+            "null": "The due date is required.",
+        }
+    )
+    reason = serializers.CharField(
+        max_length=500, required=False, allow_blank=True, allow_null=True
+    )
+
+    def validate_dueDate(self, value):
+        if value < timezone.localdate():
+            raise serializers.ValidationError("The due date cannot be in the past.")
+        return value
