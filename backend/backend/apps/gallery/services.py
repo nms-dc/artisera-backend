@@ -3,6 +3,8 @@ from django.db.models import Q
 import logging
 from django.utils import timezone
 from accounts.models import User
+from datetime import timedelta
+from gallery.permissions import _is_rm
 
 logger = logging.getLogger(__name__)
 

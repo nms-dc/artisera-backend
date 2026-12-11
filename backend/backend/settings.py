@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 from corsheaders.defaults import default_headers
 from datetime import timedelta
-from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(os.path.join(BASE_DIR, "backend/apps/"))
