@@ -6,6 +6,7 @@ from .services import (
     derive_status,
     sale_email_confirmed,
     sale_pending_with,
+    certificate_due_date_for,
 )
 from inquiries.models import Sale, SaleProduct
 import datetime as dt
@@ -401,12 +402,8 @@ class OrderDetailSerializer(OrderListSerializer):
     shippedAt = serializers.DateTimeField(
         source="shipped_at", read_only=True, allow_null=True
     )
-    certificateDueDate = serializers.DateField(
-        source="certificate_due_date", read_only=True, allow_null=True
-    )
-    certificateSnoozes = CertificateSnoozeSerializer(
-        source="certificate_snoozes", many=True, read_only=True
-    )
+    certificateDueDate = serializers.SerializerMethodField()
+    certificateSnoozes = serializers.SerializerMethodField()
 
     class Meta(OrderListSerializer.Meta):
         fields = OrderListSerializer.Meta.fields + [
@@ -481,6 +478,16 @@ class OrderDetailSerializer(OrderListSerializer):
 
     def get_shipmentStatus(self, obj):
         return obj.shipment_status or None
+
+    def get_certificateDueDate(self, obj):
+        due = certificate_due_date_for(obj)
+        return due.isoformat() if due else None
+
+    def get_certificateSnoozes(self, obj):
+        snoozes = obj.certificate_snoozes.select_related("created_by").order_by(
+            "created_at", "id"
+        )  # oldest first
+        return CertificateSnoozeSerializer(snoozes, many=True).data
 
 
 class OrderSaveProductSerializer(serializers.Serializer):
@@ -662,51 +669,6 @@ class ShipmentStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=SHIPMENT_STATUSES)
 
 
-class CertificateRowSerializer(serializers.ModelSerializer):
-    orderId = serializers.UUIDField(source="id", read_only=True)
-    orderNumber = serializers.CharField(source="order_number", read_only=True)
-    saleId = serializers.UUIDField(source="sale_id", read_only=True)
-    saleNumber = serializers.CharField(source="sale.code", read_only=True)
-    customerName = serializers.CharField(
-        source="sale.inquiry.customer.name", read_only=True
-    )
-    rmName = serializers.SerializerMethodField()
-    dispatchDate = serializers.DateTimeField(
-        source="cert_date", read_only=True, allow_null=True
-    )
-    sentSeparately = serializers.SerializerMethodField()
-    dispatched = serializers.SerializerMethodField()
-    sentAt = serializers.DateTimeField(
-        source="certificate_sent_at", read_only=True, allow_null=True
-    )
-
-    class Meta:
-        model = Order
-        fields = [
-            "id",
-            "orderId",
-            "orderNumber",
-            "saleId",
-            "saleNumber",
-            "customerName",
-            "rmName",
-            "dispatchDate",
-            "sentSeparately",
-            "dispatched",
-            "sentAt",
-        ]
-
-    def get_rmName(self, obj):
-        rm = obj.sale.inquiry.rm
-        return rm.name if rm else None
-
-    def get_sentSeparately(self, obj):
-        return obj.sale.certificate_plan == SEPARATE_CERTIFICATE_PLAN
-
-    def get_dispatched(self, obj):
-        return obj.actual_dispatch_date is not None
-
-
 class SaleDetailSerializer(SaleListSerializer):
     rmNotification = serializers.SerializerMethodField()
     notes = serializers.SerializerMethodField()
@@ -812,3 +774,84 @@ class OrderCertificateSnoozeSerializer(serializers.Serializer):
         if value < timezone.localdate():
             raise serializers.ValidationError("The due date cannot be in the past.")
         return value
+
+
+class CertificateRowSerializer(serializers.ModelSerializer):
+    orderId = serializers.UUIDField(source="id", read_only=True)
+    orderNumber = serializers.CharField(source="order_number", read_only=True)
+    saleId = serializers.UUIDField(source="sale_id", read_only=True)
+    saleNumber = serializers.CharField(source="sale.code", read_only=True)
+    customerName = serializers.CharField(
+        source="sale.inquiry.customer.name", read_only=True
+    )
+    rmName = serializers.SerializerMethodField()
+    dispatchDate = serializers.DateTimeField(
+        source="cert_date", read_only=True, allow_null=True
+    )
+    sentSeparately = serializers.SerializerMethodField()
+    dispatched = serializers.SerializerMethodField()
+    sentAt = serializers.DateTimeField(
+        source="certificate_sent_at", read_only=True, allow_null=True
+    )
+    dueDate = serializers.SerializerMethodField()
+    overdue = serializers.SerializerMethodField()
+    daysOverdue = serializers.SerializerMethodField()
+    snoozeCount = serializers.SerializerMethodField()
+    lastSnoozeReason = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Order
+        fields = [
+            "id",
+            "orderId",
+            "orderNumber",
+            "saleId",
+            "saleNumber",
+            "customerName",
+            "rmName",
+            "dispatchDate",
+            "sentSeparately",
+            "dispatched",
+            "sentAt",
+            "dueDate",
+            "overdue",
+            "daysOverdue",
+            "snoozeCount",
+            "lastSnoozeReason",
+        ]
+
+    def get_rmName(self, obj):
+        rm = obj.sale.inquiry.rm
+        return rm.name if rm else None
+
+    def get_sentSeparately(self, obj):
+        return obj.sale.certificate_plan == SEPARATE_CERTIFICATE_PLAN
+
+    def get_dispatched(self, obj):
+        return obj.actual_dispatch_date is not None
+
+    def _due(self, obj):
+        return certificate_due_date_for(obj)
+
+    def get_dueDate(self, obj):
+        due = self._due(obj)
+        return due.isoformat() if due else None
+
+    def get_overdue(self, obj):
+        due = self._due(obj)
+        return bool(due and due < timezone.localdate())
+
+    def get_daysOverdue(self, obj):
+        due = self._due(obj)
+        today = timezone.localdate()
+        return (today - due).days if due and due < today else 0
+
+    def get_snoozeCount(self, obj):
+        count = getattr(obj, "snooze_count", None)
+        return count if count is not None else obj.certificate_snoozes.count()
+
+    def get_lastSnoozeReason(self, obj):
+        if hasattr(obj, "last_snooze_reason"):
+            return obj.last_snooze_reason or None
+        last = obj.certificate_snoozes.order_by("-created_at", "-id").first()
+        return (last.reason or None) if last else None

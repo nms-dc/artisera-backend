@@ -193,3 +193,54 @@ def derive_shipment_status(order):
     if order.customer_received_at:
         return "Received"
     return order.shipment_status or None
+
+
+CERTIFICATE_DUE_DAYS = 7
+CERTIFICATE_DUE_FILTERS = ("overdue", "today", "upcoming")
+
+
+def certificate_due_date_for(order):
+    """
+    Date the certificate is due, or None.
+    Only for a separately sent certificate on a dispatched order that has not been
+    sent yet. dispatch date + 7 days, or the snoozed date after a snooze.
+    """
+    if order.sale.certificate_plan != SEPARATE_CERTIFICATE_PLAN:
+        return None
+    if order.actual_dispatch_date is None or order.certificate_sent_at is not None:
+        return None
+    if order.certificate_due_date:
+        return order.certificate_due_date
+    return timezone.localtime(order.actual_dispatch_date).date() + timedelta(
+        days=CERTIFICATE_DUE_DAYS
+    )
+
+
+CERTIFICATE_DUE_BASE_Q = Q(
+    sale__certificate_plan=SEPARATE_CERTIFICATE_PLAN,
+    actual_dispatch_date__isnull=False,
+    certificate_sent_at__isnull=True,
+)
+
+
+def certificate_due_filter(value):
+    """Q object for ?due=overdue|today|upcoming (database twin of certificate_due_date_for)."""
+    today = timezone.localdate()
+    cutoff = today - timedelta(
+        days=CERTIFICATE_DUE_DAYS
+    )  # dispatch date for "due today"
+    not_snoozed = Q(certificate_due_date__isnull=True)
+
+    if value == "overdue":
+        due = Q(certificate_due_date__lt=today) | (
+            not_snoozed & Q(actual_dispatch_date__date__lt=cutoff)
+        )
+    elif value == "today":
+        due = Q(certificate_due_date=today) | (
+            not_snoozed & Q(actual_dispatch_date__date=cutoff)
+        )
+    else:  # upcoming
+        due = Q(certificate_due_date__gt=today) | (
+            not_snoozed & Q(actual_dispatch_date__date__gt=cutoff)
+        )
+    return CERTIFICATE_DUE_BASE_Q & due
