@@ -422,6 +422,8 @@ class OrderDetailSerializer(OrderListSerializer):
             "receivedAt",
             "certificateSentAt",
             "shippedAt",
+            "certificateDueDate",
+            "certificateSnoozes",
         ]
 
     def get_inquiry(self, obj):

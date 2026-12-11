@@ -466,74 +466,6 @@ class InquiryBulkView(APIView):
         return Response({"updated": updated})
 
 
-class InquiryStatusView(APIView):
-    """
-    POST /api/v1/crm/inquiries/{id}/status/
-    Payload:  {"status": "Lost", "remark": "Budget not approved"}
-    Response: the full inquiry (same shape as GET /inquiries/{id}/)
-    """
-
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, pk):
-        user = request.user
-
-        serializer = InquiryStatusSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        new_status = serializer.validated_data["status"]
-        remark = serializer.validated_data["remark"]
-
-        with transaction.atomic():
-            inquiry = get_object_or_404(Inquiry.objects.select_for_update(), pk=pk)
-
-            # Admin, or the RM this inquiry is assigned to.
-            if not user.is_admin and inquiry.rm_id != user.id:
-                raise PermissionDenied("You do not have permission to do this.")
-
-            if inquiry.status != new_status:
-                previous_status = inquiry.status
-                inquiry.status = new_status
-
-                if new_status in (Inquiry.Status.WON, Inquiry.Status.LOST):
-                    inquiry.closed_at = timezone.now()
-                    inquiry.next_follow_up = None
-                else:
-                    inquiry.closed_at = None
-
-                inquiry.save()
-
-                description = f"Status changed from {previous_status} to {new_status}"
-                if remark:
-                    description += f": {remark}"
-
-                InquiryActivity.objects.create(
-                    inquiry=inquiry,
-                    action="status_changed",
-                    description=description[:500],
-                    metadata={
-                        "previousStatus": previous_status,
-                        "status": new_status,
-                        "remark": remark,
-                    },
-                    created_by=user,
-                )
-
-        inquiry = (
-            Inquiry.objects.select_related(
-                "customer", "category", "subcategory", "artist", "rm"
-            )
-            .annotate(
-                repeat_prospect=Exists(
-                    Inquiry.objects.filter(customer_id=OuterRef("customer_id")).exclude(
-                        pk=OuterRef("pk")
-                    )
-                )
-            )
-            .get(pk=pk)
-        )
-        return Response(InquiryListSerializer(inquiry).data)
-
-
 class InquiryDetailView(APIView):
 
     # Request key -> model field (used by PATCH)
@@ -2006,10 +1938,17 @@ class InquiryStatusView(APIView):
     """
     POST /api/v1/crm/inquiries/{id}/status/
     Body: status*, notes, nextFollowUp
-    Admin-type users: inquiries.edit. RM: own Nurture inquiry -> Active Conversations only.
+    Admin-type users: inquiries.edit.
+    RM: own inquiry, Nurture or Touchbase Follow-up -> Active Conversations only.
     """
 
     permission_classes = [IsAuthenticated]
+
+    # Statuses an RM may move to Active Conversations from, on their own inquiry.
+    RM_CAN_ACTIVATE_FROM = (
+        Inquiry.Status.NURTURE,
+        Inquiry.Status.TOUCHBASE_FOLLOWUP,
+    )
 
     def post(self, request, pk):
         user = request.user
@@ -2027,11 +1966,12 @@ class InquiryStatusView(APIView):
             if is_rm:
                 if (
                     inquiry.rm_id != user.id
-                    or inquiry.status != Inquiry.Status.NURTURE
+                    or inquiry.status not in self.RM_CAN_ACTIVATE_FROM
                     or new_status != Inquiry.Status.ACTIVE_CONVERSATIONS
                 ):
                     raise PermissionDenied(
-                        "You can only move a Nurture inquiry back to Active Conversations."
+                        "You can only move a Nurture or Touchbase Follow-up inquiry "
+                        "to Active Conversations."
                     )
                 if data.get("nextFollowUp") is None:
                     return Response(
