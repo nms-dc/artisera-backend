@@ -188,8 +188,9 @@ class GalleryDashboardView(APIView):
             delivered=Count("id", filter=DELIVERED_Q),
             customerReceived=Count("id", filter=Q(customer_received_at__isnull=False)),
             certificatesPending=Count("id", filter=CERTIFICATE_PENDING_Q),
+            certificatesDueToday=Count("id", filter=certificate_due_filter("today")),
+            certificatesOverdue=Count("id", filter=certificate_due_filter("overdue")),
         )
-
         # ---- Attention orders: not Delivered, newest first ----
         attention_orders = orders.exclude(DELIVERED_Q | RECEIVED_Q)
         attention_orders_top = (
