@@ -67,6 +67,7 @@ class Order(models.Model):
     received_at = models.DateTimeField(null=True, blank=True)
     shipped_at = models.DateTimeField(null=True, blank=True)
     certificate_sent_at = models.DateTimeField(null=True, blank=True)
+    certificate_due_date = models.DateField(null=True, blank=True)
 
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -175,3 +176,26 @@ class OrderLog(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class CertificateSnooze(models.Model):
+    """One row per snooze of an order's certificate due date (full history)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(
+        Order, on_delete=models.CASCADE, related_name="certificate_snoozes"
+    )
+    due_date = models.DateField()
+    previous_due_date = models.DateField(null=True, blank=True)
+    reason = models.CharField(max_length=500, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]

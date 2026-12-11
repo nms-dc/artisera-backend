@@ -1,4 +1,16 @@
-from django.db.models import Count, Q
+from django.db.models import (
+    Case,
+    Count,
+    DateTimeField,
+    F,
+    IntegerField,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+    When,
+)
+from django.db.models.functions import Coalesce
 from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -29,6 +41,7 @@ from .models import (
     Package,
     SaleEmailStatus,
     SaleLog,
+    CertificateSnooze,
 )
 from .permissions import require_permission, scope_orders, scope_sales
 import uuid
@@ -66,9 +79,18 @@ from .serializers import (
     OrderShippedSerializer,
     DashboardOrderSerializer,
     OrderCustomerReceivedSerializer,
+    OrderCertificateSnoozeSerializer,
 )
 from rest_framework.parsers import FormParser, MultiPartParser
-from .models import Order, OrderLog, OrderMedia, OrderProduct, SaleEmailStatus, SaleLog
+from .models import (
+    Order,
+    OrderLog,
+    OrderMedia,
+    OrderProduct,
+    SaleEmailStatus,
+    SaleLog,
+    CertificateSnooze,
+)
 
 from .services import (
     CERTIFICATE_PENDING_Q,
@@ -90,6 +112,8 @@ from .services import (
     RECEIVED_Q,
     SHIPMENT_STATUS_FILTERS,
     derive_shipment_status,
+    CERTIFICATE_DUE_FILTERS,
+    certificate_due_filter,
 )
 import datetime as dt
 
@@ -1740,6 +1764,12 @@ class GalleryCertificateListView(APIView):
             except ValueError:
                 errors["customerId"] = ["Enter a valid UUID."]
 
+        due_value = params.get("due")
+        if due_value and due_value not in CERTIFICATE_DUE_FILTERS:
+            errors["due"] = [
+                "Must be one of: " + ", ".join(CERTIFICATE_DUE_FILTERS) + "."
+            ]
+
         if errors:
             return None, Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1753,6 +1783,9 @@ class GalleryCertificateListView(APIView):
         if customer_id:
             queryset = queryset.filter(sale__inquiry__customer_id=customer_id)
 
+        if due_value:
+            queryset = queryset.filter(certificate_due_filter(due_value))
+
         q = (params.get("q") or "").strip()
         if q:
             queryset = queryset.filter(
@@ -1760,6 +1793,24 @@ class GalleryCertificateListView(APIView):
                 | Q(sale__code__icontains=q)
                 | Q(sale__inquiry__customer__name__icontains=q)
             )
+
+        # Snooze history numbers, fetched with the rows (no query per row).
+        snoozes = CertificateSnooze.objects.filter(order=OuterRef("pk"))
+        queryset = queryset.annotate(
+            snooze_count=Coalesce(
+                Subquery(
+                    snoozes.order_by()
+                    .values("order")
+                    .annotate(c=Count("id"))
+                    .values("c")[:1]
+                ),
+                Value(0),
+                output_field=IntegerField(),
+            ),
+            last_snooze_reason=Subquery(
+                snoozes.order_by("-created_at", "-id").values("reason")[:1]
+            ),
+        )
 
         queryset = queryset.select_related(
             "sale__inquiry__customer", "sale__inquiry__rm"
@@ -1988,6 +2039,71 @@ class GalleryOrderCustomerReceivedView(APIView):
 
             OrderLog.objects.create(
                 order=order, title=title, text=text, created_by=user
+            )
+
+        order = load_order_for(user, pk)
+        return Response(OrderDetailSerializer(order, context={"request": request}).data)
+
+
+class GalleryOrderCertificateSnoozeView(APIView):
+    """
+    POST /api/v1/gallery/orders/{id}/certificate-snooze/
+    Body: {"dueDate": "yyyy-MM-dd", "reason": "..."?}
+    Moves the certificate due date; every snooze is kept as history.
+    Gallery Manager and Admin only. Permission: certificates.edit
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        user = request.user
+        require_permission(user, "certificates", "edit")
+        if user.role_id == RM_ROLE_ID:
+            raise PermissionDenied("You do not have permission to do this.")
+
+        serializer = OrderCertificateSnoozeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        due_date = data["dueDate"]
+        reason = (data.get("reason") or "").strip()
+
+        load_order_for(user, pk)  # 404 unknown, 403 for a non-owner RM
+
+        with transaction.atomic():
+            order = Order.objects.select_for_update().select_related("sale").get(pk=pk)
+
+            if order.sale.certificate_plan != SEPARATE_CERTIFICATE_PLAN:
+                return Response(
+                    {"detail": "This sale sends certificates with the shipment."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if order.certificate_sent_at is not None:
+                return Response(
+                    {"detail": "The certificate has already been sent."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            CertificateSnooze.objects.create(
+                order=order,
+                due_date=due_date,
+                previous_due_date=order.certificate_due_date,
+                reason=reason,
+                created_by=user,
+            )
+
+            order.certificate_due_date = due_date
+            order.save()
+
+            formatted = due_date.strftime("%d-%b-%Y")  # 20-Dec-2026
+            OrderLog.objects.create(
+                order=order,
+                title=f"Certificate due date snoozed to {formatted}",
+                text=(
+                    f"Reason: {reason}"
+                    if reason
+                    else f"Certificate due date for order {order.order_number} moved to {formatted}."
+                ),
+                created_by=user,
             )
 
         order = load_order_for(user, pk)
