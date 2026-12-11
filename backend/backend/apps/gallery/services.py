@@ -201,6 +201,15 @@ CERTIFICATE_DUE_DAYS = 7
 CERTIFICATE_DUE_FILTERS = ("overdue", "today", "upcoming")
 
 
+def original_certificate_due_date(order):
+    """Dispatch date + 7 days (the due date before any snooze), or None if not dispatched."""
+    if order.actual_dispatch_date is None:
+        return None
+    return timezone.localtime(order.actual_dispatch_date).date() + timedelta(
+        days=CERTIFICATE_DUE_DAYS
+    )
+
+
 def certificate_due_date_for(order):
     """
     Date the certificate is due, or None.
@@ -211,11 +220,7 @@ def certificate_due_date_for(order):
         return None
     if order.actual_dispatch_date is None or order.certificate_sent_at is not None:
         return None
-    if order.certificate_due_date:
-        return order.certificate_due_date
-    return timezone.localtime(order.actual_dispatch_date).date() + timedelta(
-        days=CERTIFICATE_DUE_DAYS
-    )
+    return order.certificate_due_date or original_certificate_due_date(order)
 
 
 CERTIFICATE_DUE_BASE_Q = Q(

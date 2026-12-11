@@ -7,6 +7,7 @@ from .services import (
     sale_email_confirmed,
     sale_pending_with,
     certificate_due_date_for,
+    original_certificate_due_date,
 )
 from inquiries.models import Sale, SaleProduct
 import datetime as dt
@@ -489,7 +490,18 @@ class OrderDetailSerializer(OrderListSerializer):
         snoozes = obj.certificate_snoozes.select_related("created_by").order_by(
             "created_at", "id"
         )  # oldest first
-        return CertificateSnoozeSerializer(snoozes, many=True).data
+
+        # Each row's previousDueDate = the due date in force before it:
+        # the original (dispatch + 7 days) for the first snooze, then the one before.
+        previous = original_certificate_due_date(obj)
+        rows = []
+        for snooze in snoozes:
+            row = dict(CertificateSnoozeSerializer(snooze).data)
+            before = snooze.previous_due_date or previous
+            row["previousDueDate"] = before.isoformat() if before else None
+            rows.append(row)
+            previous = snooze.due_date
+        return rows
 
 
 class OrderSaveProductSerializer(serializers.Serializer):
@@ -830,6 +842,10 @@ class CertificateRowSerializer(serializers.ModelSerializer):
         return obj.sale.certificate_plan == SEPARATE_CERTIFICATE_PLAN
 
     def get_dispatched(self, obj):
+        # Separate certificate: "dispatched" means the certificate was sent.
+        if obj.sale.certificate_plan == SEPARATE_CERTIFICATE_PLAN:
+            return obj.certificate_sent_at is not None
+        # Certificate travels with the parcel: dispatched = the order is dispatched.
         return obj.actual_dispatch_date is not None
 
     def _due(self, obj):
