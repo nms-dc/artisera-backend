@@ -800,7 +800,7 @@ class CertificateRowSerializer(serializers.ModelSerializer):
     )
     rmName = serializers.SerializerMethodField()
     dispatchDate = serializers.DateTimeField(
-        source="cert_date", read_only=True, allow_null=True
+        source="actual_dispatch_date", read_only=True, allow_null=True
     )
     sentSeparately = serializers.SerializerMethodField()
     dispatched = serializers.SerializerMethodField()
