@@ -1,5 +1,9 @@
 from django.urls import path
-from .customer_history_report import CustomerHistoryReportView
+from .customer_history_report import (
+    CustomerHistoryReportView,
+    CustomerHistoryReportExportView,
+    CustomerHistoryDetailView,
+)
 from .views import (
     InquiryListView,
     InquiryCountsView,
@@ -132,4 +136,13 @@ urlpatterns = [
         "public/website-inquiry/", WebsiteInquiryView.as_view(), name="website-inquiry"
     ),
     path("crm/reports/customer-history/", CustomerHistoryReportView.as_view()),
+    path("crm/reports/customer-history/", CustomerHistoryReportView.as_view()),
+    path(
+        "crm/reports/customer-history/export/",
+        CustomerHistoryReportExportView.as_view(),
+    ),
+    path(
+        "crm/reports/customer-history/<uuid:customer_id>/",
+        CustomerHistoryDetailView.as_view(),
+    ),
 ]
