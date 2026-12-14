@@ -35,6 +35,10 @@ Pillow>=10.4
 requests>=2.32
 sentry-sdk>=2,<3
 
+
+# file handling libraries
+openpyxl
+
 # Optional, add only when a feature needs them
 # django-import-export
 # twilio
