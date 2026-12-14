@@ -518,7 +518,7 @@ class CustomerHistoryDetailView(APIView):
         # ---------- inquiries ----------
         lost_closed = {}  # lost inquiry -> time of its last status change
         for a in activities:
-            if a.kind == "status_changed":
+            if a.action == "status_changed":
                 lost_closed[a.inquiry_id] = a.created_at
 
         inquiry_rows = []
@@ -580,7 +580,7 @@ class CustomerHistoryDetailView(APIView):
         for a in activities:
             actor = _user_name(getattr(a, "created_by", None))
             meta = getattr(a, "metadata", None) or {}
-            if a.kind == "touchbase":
+            if a.action == "touchbase":
                 method = meta.get("method")
                 title = (
                     f"Touchbase via {method}"
@@ -588,7 +588,7 @@ class CustomerHistoryDetailView(APIView):
                     else (a.description or "Touchbase")
                 )
                 add(a.created_at, "Touchbase", title, actor)
-            elif a.kind == "status_changed":
+            elif a.action == "status_changed":
                 if (meta.get("to") or meta.get("status")) == S_WON:
                     continue  # shown as the Sale event below
                 add(a.created_at, "Status", a.description or "Status changed", actor)
