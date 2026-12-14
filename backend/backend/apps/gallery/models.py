@@ -199,3 +199,19 @@ class CertificateSnooze(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+class CertificateDueNotice(models.Model):
+    """One row per (order, due date) that has been notified.
+    A snooze changes the due date, so it gets a new row and is notified again."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(
+        "gallery.Order", on_delete=models.CASCADE, related_name="certificate_due_notices"
+    )
+    due_date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["order", "due_date"], name="uniq_cert_due_notice")
+        ]
