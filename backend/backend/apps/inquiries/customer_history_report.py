@@ -33,7 +33,7 @@ CUSTOMER_TYPES = ("Prospect", "Repeat Prospect", "Client", "Repeat Client")
 
 def is_rm(user):
     """True when the user is an RM. ADJUST to your role check."""
-    from accounts.constants import RM_ROLE_ID
+    from accounts.models import RM_ROLE_ID
 
     return getattr(user, "role_id", None) == RM_ROLE_ID
 
