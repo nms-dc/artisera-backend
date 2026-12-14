@@ -24,7 +24,7 @@ S_NURTURE, S_TOUCHBASE, S_ACTIVE = (
 )
 S_WON, S_LOST = "Won", "Lost"
 ALL_STATUSES = (S_NURTURE, S_TOUCHBASE, S_ACTIVE, S_WON, S_LOST)
-SALE_AMOUNT_FIELD = "total_amount"  # Sale field holding the deal value
+SALE_AMOUNT_FIELD = "total_value"  # Sale field holding the deal value
 CUSTOMER_LOCATION_FIELD = "location"  # Customer city field
 DORMANT_DAYS = 90
 CLIENT_TYPES = ("Client", "Repeat Client")
@@ -500,7 +500,7 @@ class CustomerHistoryDetailView(APIView):
         sales = list(
             Sale.objects.filter(inquiry_id__in=inquiry_ids, inquiry__status=S_WON)
             .select_related("inquiry__rm")
-            .order_by("created_at")
+            .order_by("sale_date")
         )
         sale_by_inquiry = {}
         for s in sales:
@@ -525,7 +525,7 @@ class CustomerHistoryDetailView(APIView):
         for i in reversed(inquiries):  # newest first
             sale = sale_by_inquiry.get(i.id)
             if i.status == S_WON:
-                closed = sale.created_at if sale else getattr(i, "closed_at", None)
+                closed = sale.sale_date if sale else getattr(i, "closed_at", None)
             elif i.status == S_LOST:
                 closed = getattr(i, "closed_at", None) or lost_closed.get(i.id)
             else:
@@ -548,7 +548,7 @@ class CustomerHistoryDetailView(APIView):
         for s in sales:
             amount = float(getattr(s, SALE_AMOUNT_FIELD, 0) or 0)
             total_revenue += amount
-            month = timezone.localtime(s.created_at).strftime("%Y-%m")
+            month = timezone.localtime(s.sale_date).strftime("%Y-%m")
             month_revenue[month] = month_revenue.get(month, 0) + amount
 
         totals = {
@@ -595,7 +595,7 @@ class CustomerHistoryDetailView(APIView):
 
         for s in sales:
             code = getattr(s, SALE_CODE_FIELD, None) or str(s.id)[:8]
-            add(s.created_at, "Sale", f"{code} won", _user_name(s.inquiry.rm))
+            add(s.sale_date, "Sale", f"{code} won", _user_name(s.inquiry.rm))
 
         for o in orders:
             number = getattr(o, ORDER_NUMBER_FIELD, None) or str(o.id)[:8]
