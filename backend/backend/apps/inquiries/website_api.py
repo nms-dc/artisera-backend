@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import FieldDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import URLValidator
 from django.db import IntegrityError, transaction
@@ -23,11 +24,22 @@ from .models import Customer, Inquiry, InquiryActivity
 MAX_CODE_ATTEMPTS = 3
 DUPLICATE_WINDOW_MINUTES = 10
 WEBSITE_SOURCE = "Website"
-REQ_PRICE_TYPE = "req_price"
-ACTIVITY_DESCRIPTION = "Inquiry created from website (Request Price)"
+NOTES_MAX = 1000
+
+# Website `type` value -> requirement prefix (wiring sheet, section 2).
+# To change a type value or add one, edit only this dict.
+REQUEST_TYPES = {
+    "req_price": "Request Price",
+    "req_more_info": "Request More Information",
+    "req_call_back": "Request Call Back",
+    "req_similar_products": "Request for Similar Prices",
+    "product_purchase": "Inquire for Purchase",  # value still "to be confirmed"
+}
+PURCHASE_TYPES = {"product_purchase"}
+PURCHASE_ONLY_KEYS = ("add1", "add2", "state", "country", "isGift", "form_type")
 
 _PHONE_NOISE = re.compile(r"[\s\-.()]")
-_PHONE_VALID = re.compile(r"\+?\d{6,15}")
+_PHONE_VALID = re.compile(r"\+?\d{6,20}")
 _url_validator = URLValidator(schemes=["http", "https"])
 
 
@@ -74,9 +86,17 @@ class WebsiteInquiryThrottle(SimpleRateThrottle):
 # ---------------------------------------------------------------------------
 # Rules 3 and 4: field validation. Website (snake_case) names, as sent.
 # ---------------------------------------------------------------------------
+def _parse_gift(value):
+    if value in (None, "", False, 0, "0", "false", "False", "no", "No"):
+        return False
+    if value in (True, 1, "1", "true", "True", "yes", "Yes"):
+        return True
+    raise serializers.ValidationError("isGift must be 0 or 1.")
+
+
 class WebsiteInquirySerializer(serializers.Serializer):
     action = serializers.CharField(required=False, allow_blank=True, allow_null=True)
-    type = serializers.ChoiceField(choices=[REQ_PRICE_TYPE])
+    type = serializers.ChoiceField(choices=list(REQUEST_TYPES))
     name = serializers.CharField(max_length=150)
     email = serializers.EmailField(
         required=False, allow_blank=True, allow_null=True, max_length=254
@@ -100,6 +120,23 @@ class WebsiteInquirySerializer(serializers.Serializer):
         required=False, allow_blank=True, allow_null=True, max_length=500
     )
     website_ref = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=50
+    )
+    # Inquire for Purchase only (ignored for the other four types)
+    add1 = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=200
+    )
+    add2 = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=200
+    )
+    state = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=100
+    )
+    country = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=100
+    )
+    isGift = serializers.JSONField(required=False, allow_null=True)
+    form_type = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, max_length=50
     )
 
@@ -134,12 +171,31 @@ class WebsiteInquirySerializer(serializers.Serializer):
         attrs.setdefault("for_product_link", "")
         attrs.setdefault("website_ref", "")
 
-        # Runs only when every field above is valid, so this error always
-        # comes alone, never together with other field errors.
+        # Runs only when every field above is valid, so these errors always
+        # come alone, never together with other field errors.
         if not attrs["email"] and not attrs["mobile"]:
             raise serializers.ValidationError(
                 {"email": ["Either email or mobile is required."]}
             )
+
+        if attrs["type"] in PURCHASE_TYPES:
+            for key in ("add1", "add2", "state", "country", "form_type"):
+                attrs[key] = (attrs.get(key) or "").strip()
+            errors = {}
+            if not attrs["add1"]:
+                errors["add1"] = ["Address is required for a purchase inquiry."]
+            if not attrs["state"]:
+                errors["state"] = ["State is required for a purchase inquiry."]
+            try:
+                attrs["isGift"] = _parse_gift(attrs.get("isGift"))
+            except serializers.ValidationError as exc:
+                errors["isGift"] = exc.detail
+            if errors:
+                raise serializers.ValidationError(errors)
+            attrs["country"] = attrs["country"] or "India"  # CRM shows India if not sent
+        else:
+            for key in PURCHASE_ONLY_KEYS:  # ignored on the other four types
+                attrs.pop(key, None)
         return attrs
 
 
@@ -159,9 +215,11 @@ def _next_code(model, prefix, width):
 
 
 def _build_requirement_and_notes(data):
-    """Assumed mapping (Field Mapping tab not available) - change here only."""
+    """requirement = '<Request label>: <product>'; notes = comment + product link
+    (+ delivery address and gift flag for a purchase inquiry)."""
+    label = REQUEST_TYPES[data["type"]]
     product = data["for_product"]
-    requirement = f"Request Price: {product}" if product else "Request Price"
+    requirement = f"{label}: {product}" if product else label
     requirement = requirement[:500]
 
     notes = data["comment"]
@@ -171,9 +229,30 @@ def _build_requirement_and_notes(data):
             if notes
             else f"Product link: {data['for_product_link']}"
         )
-        if len(with_link) <= 1000:
+        if len(with_link) <= NOTES_MAX:
             notes = with_link
-    return requirement, notes[:1000]
+
+    if data["type"] in PURCHASE_TYPES:
+        address = ", ".join(
+            part
+            for part in (
+                data["add1"],
+                data["add2"],
+                data["city"],
+                data["state"],
+                data["zipcode"],
+                data["country"],
+            )
+            if part
+        )
+        extra = f"Delivery address: {address}\nGift: {'Yes' if data['isGift'] else 'No'}"
+        combined = f"{notes}\n{extra}" if notes else extra
+        if len(combined) > NOTES_MAX:  # keep the address, shorten the rest
+            keep = max(NOTES_MAX - len(extra) - 1, 0)
+            head = notes[:keep].rstrip()
+            combined = f"{head}\n{extra}" if head else extra
+        notes = combined
+    return requirement, notes[:NOTES_MAX]
 
 
 def _find_customer(email, mobile):
@@ -213,6 +292,31 @@ def _fill_empty_fields(customer, data):
         customer.save(update_fields=changed + ["updated_at"])
 
 
+def _apply_purchase_address(customer, data):
+    """Purchase inquiries: fill address1 / address2 / state / country on the
+    customer ONLY where empty (same policy as above). Fields the Customer model
+    does not have are skipped; the full address is always in the inquiry notes."""
+    if data["type"] not in PURCHASE_TYPES:
+        return
+    wanted = {
+        "address1": data["add1"],
+        "address2": data["add2"],
+        "state": data["state"],
+        "country": data["country"],
+    }
+    changed = []
+    for field, value in wanted.items():
+        try:
+            customer._meta.get_field(field)
+        except FieldDoesNotExist:
+            continue
+        if value and not getattr(customer, field, None):
+            setattr(customer, field, value)
+            changed.append(field)
+    if changed:
+        customer.save(update_fields=changed + ["updated_at"])
+
+
 def _create_customer(data):
     """Rule 7. Returns None if a unique code could not be allocated."""
     for _ in range(MAX_CODE_ATTEMPTS):
@@ -236,6 +340,12 @@ def _create_customer(data):
 
 def _create_inquiry(customer, data, requirement, notes, customer_created):
     """Rules 9, 10, 11: inquiry + timeline entry saved together, retry on clash."""
+    label = REQUEST_TYPES[data["type"]]
+    metadata_extra = {}
+    if data["type"] in PURCHASE_TYPES:
+        metadata_extra["isGift"] = data["isGift"]
+        metadata_extra["formType"] = data["form_type"] or None
+
     for _ in range(MAX_CODE_ATTEMPTS):
         try:
             with transaction.atomic():
@@ -256,17 +366,18 @@ def _create_inquiry(customer, data, requirement, notes, customer_created):
                 InquiryActivity.objects.create(
                     inquiry=inquiry,
                     action="created",
-                    description=ACTIVITY_DESCRIPTION,
+                    description=f"Inquiry created from website ({label})",
                     created_by=None,
                     metadata={
                         "code": inquiry.code,
                         "status": inquiry.status,
                         "source": inquiry.source,
                         "websiteType": data["type"],
-                        "websiteRef": data["for_product"] or None,
+                        "productName": data["for_product"] or None,
                         "productUrl": data["for_product_link"] or None,
                         "customerCreated": customer_created,
                         "websiteRef": data["website_ref"] or None,
+                        **metadata_extra,
                     },
                 )
                 return inquiry
@@ -283,6 +394,8 @@ class WebsiteInquiryView(APIView):
     POST /api/v1/public/website-inquiry/
     Server to server (thewhitepeacock ajax.php). Header X-API-Key. No login token.
     Form-encoded or JSON. Website field names (snake_case).
+    Types: req_price, req_more_info, req_call_back, req_similar_products,
+    product_purchase.
     """
 
     authentication_classes = [WebsiteAPIKeyAuthentication]
@@ -309,10 +422,13 @@ class WebsiteInquiryView(APIView):
                     status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
             customer_created = True
+        _apply_purchase_address(customer, data)
 
         requirement, notes = _build_requirement_and_notes(data)
 
         # Rule 8: duplicate guard (same customer, Website, same requirement, 10 min).
+        # The requirement starts with the request label, so different request
+        # types for the same product are NOT duplicates of each other.
         cutoff = timezone.now() - timedelta(minutes=DUPLICATE_WINDOW_MINUTES)
         existing = (
             Inquiry.objects.filter(
