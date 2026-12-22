@@ -184,15 +184,15 @@ class WebsiteInquirySerializer(serializers.Serializer):
             errors = {}
             if not attrs["add1"]:
                 errors["add1"] = ["Address is required for a purchase inquiry."]
-            if not attrs["state"]:
-                errors["state"] = ["State is required for a purchase inquiry."]
             try:
                 attrs["isGift"] = _parse_gift(attrs.get("isGift"))
             except serializers.ValidationError as exc:
                 errors["isGift"] = exc.detail
             if errors:
                 raise serializers.ValidationError(errors)
-            attrs["country"] = attrs["country"] or "India"  # CRM shows India if not sent
+            attrs["country"] = (
+                attrs["country"] or "India"
+            )  # CRM shows India if not sent
         else:
             for key in PURCHASE_ONLY_KEYS:  # ignored on the other four types
                 attrs.pop(key, None)
@@ -245,7 +245,9 @@ def _build_requirement_and_notes(data):
             )
             if part
         )
-        extra = f"Delivery address: {address}\nGift: {'Yes' if data['isGift'] else 'No'}"
+        extra = (
+            f"Delivery address: {address}\nGift: {'Yes' if data['isGift'] else 'No'}"
+        )
         combined = f"{notes}\n{extra}" if notes else extra
         if len(combined) > NOTES_MAX:  # keep the address, shorten the rest
             keep = max(NOTES_MAX - len(extra) - 1, 0)
