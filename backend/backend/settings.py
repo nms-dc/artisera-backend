@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "gallery",
     "drf_spectacular",
     "rest_framework_simplejwt.token_blacklist",
+    "todos",
 ]
 
 MIDDLEWARE = [
@@ -210,8 +211,11 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
 # Email
-# CHANGED: sendgrid_backend is not in base.txt; console output in dev, SMTP/sendgrid later.
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "smtp")  # "smtp" | "mandrill"
+MANDRILL_API_KEY = os.environ.get("MANDRILL_API_KEY", "")
+EMAIL_MAX_ATTEMPTS = 3
+EMAIL_RETRY_DELAYS_MINUTES = (5, 30, 120)
+# keep your existing EMAIL_HOST / EMAIL_PORT / EMAIL_HOST_USER / ... / DEFAULT_FROM_EMAIL
 
 
 # ====== third web integration creds ======
