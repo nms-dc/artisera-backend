@@ -1,7 +1,9 @@
+from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import NotFound
 
-from inquiries.models import Inquiry, Sale
 from gallery.models import Order
+from inquiries.models import Inquiry, Sale
 from .models import Reminder
 from .services import is_rm
 
@@ -9,8 +11,9 @@ LINK_MODELS = {"inquiry": Inquiry, "sale": Sale, "order": Order}
 
 
 class ReminderWriteSerializer(serializers.Serializer):
-    """POST / PATCH body. link: {"type": "inquiry|sale|order", "id": "<uuid>"} or null.
-    (flat linkType / linkId also accepted)."""
+    """POST / PATCH body:
+    {"title","dueDate","dueTime","priority","note","linkType","linkId"}
+    (a nested "link": {"type","id"} is also accepted)."""
 
     title = serializers.CharField(max_length=200)
     dueDate = serializers.DateField()
@@ -21,28 +24,29 @@ class ReminderWriteSerializer(serializers.Serializer):
     note = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, max_length=1000
     )
-    done = serializers.BooleanField(required=False)
+    done = serializers.BooleanField(required=False)  # PATCH only; ignored on POST
 
     def validate_title(self, value):
         value = value.strip()
         if not value:
-            raise serializers.ValidationError("Title is required.")
+            raise serializers.ValidationError("This field may not be blank.")
+        return value
+
+    def validate_dueDate(self, value):
+        if value < timezone.localdate():
+            raise serializers.ValidationError("Due date cannot be in the past.")
         return value
 
     def _link_from_request(self):
+        """-> (present, linkType, linkId)"""
         data = self.initial_data
-        if "link" in data:
-            link = data.get("link")
-            if link in (None, ""):
-                return True, ("", None)
-            if not isinstance(link, dict):
-                raise serializers.ValidationError(
-                    {"link": ["Must be an object or null."]}
-                )
-            return True, (link.get("type"), link.get("id"))
+        if "link" in data and isinstance(data.get("link"), dict):
+            return True, data["link"].get("type"), data["link"].get("id")
+        if "link" in data and data.get("link") in (None, ""):
+            return True, None, None
         if "linkType" in data or "linkId" in data:
-            return True, (data.get("linkType"), data.get("linkId"))
-        return False, None
+            return True, data.get("linkType") or None, data.get("linkId") or None
+        return False, None, None
 
     def validate(self, attrs):
         out = {}
@@ -59,27 +63,36 @@ class ReminderWriteSerializer(serializers.Serializer):
         if "done" in attrs:
             out["done"] = attrs["done"]
 
-        present, link = self._link_from_request()
+        present, link_type, link_id = self._link_from_request()
         if present:
-            link_type, link_id = link
-            if not link_type and not link_id:
+            if bool(link_type) != bool(link_id):  # both set, or both null
+                raise serializers.ValidationError(
+                    {
+                        "linkType": [
+                            "linkType and linkId must both be set or both be null."
+                        ],
+                        "linkId": [
+                            "linkType and linkId must both be set or both be null."
+                        ],
+                    }
+                )
+            if not link_type:  # both null: clears the link
                 out["link_type"], out["link_id"] = "", None
             else:
                 model = LINK_MODELS.get(link_type)
                 if model is None:
                     raise serializers.ValidationError(
-                        {"link": ["type must be inquiry, sale or order."]}
+                        {"linkType": ["Must be one of: inquiry, sale, order."]}
                     )
                 try:
-                    link_id = serializers.UUIDField().to_internal_value(link_id)
+                    pk = serializers.UUIDField().to_internal_value(link_id)
                 except serializers.ValidationError:
-                    raise serializers.ValidationError({"link": ["id is not valid."]})
-                qs = model.objects.filter(pk=link_id)
-                if link_type == "inquiry" and is_rm(self.context["request"].user):
-                    qs = qs.filter(rm=self.context["request"].user)  # RM: own inquiries
+                    raise NotFound("Linked record not found.")
+                qs = model.objects.filter(pk=pk)
+                user = self.context["request"].user
+                if link_type == "inquiry" and is_rm(user):
+                    qs = qs.filter(rm=user)  # an RM can link only own inquiries
                 if not qs.exists():
-                    raise serializers.ValidationError(
-                        {"link": ["Linked record not found."]}
-                    )
-                out["link_type"], out["link_id"] = link_type, link_id
+                    raise NotFound("Linked record not found.")  # 404
+                out["link_type"], out["link_id"] = link_type, pk
         return out
