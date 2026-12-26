@@ -48,10 +48,9 @@ class ReminderCreateView(APIView):
             data=request.data, context={"request": request}
         )
         serializer.is_valid(raise_exception=True)
-        values = serializer.validated_data
-        reminder = Reminder(owner=request.user, **values)
-        _apply_done(reminder, values)
-        reminder.save()
+        values = dict(serializer.validated_data)
+        values.pop("done", None)  # the server always starts with done=False
+        reminder = Reminder.objects.create(owner=request.user, done=False, **values)
         return Response(reminder_item(reminder), status=status.HTTP_201_CREATED)
 
 
