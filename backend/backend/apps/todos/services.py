@@ -13,6 +13,7 @@ from gallery.services import (
 )
 from inquiries.models import Inquiry, Sale
 from .models import Reminder
+from accounts.models import ADMIN_ROLE_ID, RM_ROLE_ID
 
 # ===================== ADJUST TO YOUR PROJECT (only place) =====================
 S = Inquiry.Status
@@ -32,17 +33,17 @@ def role_name(user):
 
 
 def is_admin(user):
-    return role_name(user) == "admin" or getattr(user, "is_superuser", False)
+    return getattr(user, "role_id", None) == ADMIN_ROLE_ID or getattr(
+        user, "is_superuser", False
+    )
+
+
+def is_rm(user):
+    return getattr(user, "role_id", None) == RM_ROLE_ID
 
 
 def is_gallery_manager(user):
     return role_name(user) == "gallery manager"
-
-
-def is_rm(user):
-    from accounts.constants import RM_ROLE_ID
-
-    return getattr(user, "role_id", None) == RM_ROLE_ID
 
 
 # ================================================================================
