@@ -26,31 +26,38 @@ def due_moment(reminder):
     )
 
 
-# ---- ADJUST to your notifications.Notification model ----
 def create_bell_notification(reminder, due_at, now):
     from notifications.models import Notification
 
-    # Only the id that matches linkType is set; all four stay null when not linked.
+    # Only the id that matches linkType is set; the others stay null.
     ids = {"inquiry_id": None, "customer_id": None, "sale_id": None, "order_id": None}
     if reminder.link_type and reminder.link_id:
         ids[f"{reminder.link_type}_id"] = reminder.link_id
 
-    notification = Notification.objects.create(
+    values = dict(
         user=reminder.owner,  # the owner gets it, although they created it
         type=NOTIFICATION_TYPE,
         title=NOTIFICATION_TITLE,
         body=reminder.title,
-        tab=None,
-        read=False,
+        tab="",  # not nullable; the API returns "" as null
+        is_read=False,
         **ids,
     )
+    # Fail with a clear message if a field name is wrong, instead of one error per run
+    model_fields = {f.name for f in Notification._meta.get_fields()} | {
+        f.attname for f in Notification._meta.concrete_fields
+    }
+    unknown = sorted(set(values) - model_fields)
+    if unknown:
+        raise RuntimeError(
+            f"Notification has no field(s) {unknown}. Its fields: {sorted(model_fields)}"
+        )
+
+    notification = Notification.objects.create(**values)
     # createdAt = the reminder's due moment (when it fires on time)
     if now - due_at <= ON_TIME_WINDOW:
         Notification.objects.filter(pk=notification.pk).update(created_at=due_at)
     return notification
-
-
-# ---------------------------------------------------------
 
 
 class Command(BaseCommand):

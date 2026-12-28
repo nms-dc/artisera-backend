@@ -270,7 +270,7 @@ class Inquiry(models.Model):
     budget_range = models.CharField(max_length=255, blank=True, default="")
 
     art_style = models.CharField(max_length=255, blank=True, default="")
-
+    match_resolved = models.BooleanField(default=False)  # set by merge / keep-separate
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
