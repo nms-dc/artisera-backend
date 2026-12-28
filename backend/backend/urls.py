@@ -60,7 +60,7 @@ urlpatterns = (
         ),
         path("api/v1/gallery/", include("gallery.urls")),
         path("api/v1/crm/", include("todos.urls")),
-        path("api/v1/crm/customers/"),
+        path("api/v1/crm/customers/", include("customer_audit.urls")),
     ]
     + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
     + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
