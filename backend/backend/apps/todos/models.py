@@ -20,6 +20,9 @@ class Reminder(models.Model):
     done_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    bell_key = models.CharField(
+        max_length=20, blank=True, default=""
+    )  # due moment already notified
 
     class Meta:
         ordering = ["due_date", "due_time", "id"]

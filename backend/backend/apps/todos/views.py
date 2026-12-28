@@ -1,6 +1,6 @@
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,14 +21,17 @@ class TodoListView(APIView):
         )
 
 
-def _own_reminder(request, reminder_id):
+def _owned_reminder(request, reminder_id):
+    """404 when the reminder does not exist, 403 when it belongs to someone else."""
     raw = str(reminder_id)
     raw = raw[3:] if raw.startswith("td-") else raw
     if not raw.isdigit():
         raise NotFound("Reminder not found.")
-    reminder = Reminder.objects.filter(pk=int(raw), owner=request.user).first()
-    if reminder is None:  # other users' reminders look missing
+    reminder = Reminder.objects.filter(pk=int(raw)).first()
+    if reminder is None:
         raise NotFound("Reminder not found.")
+    if reminder.owner_id != request.user.id:
+        raise PermissionDenied("You can only change your own reminders.")
     return reminder
 
 
@@ -58,9 +61,11 @@ class ReminderDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, reminder_id):
-        reminder = _own_reminder(request, reminder_id)
+        reminder = _owned_reminder(request, reminder_id)
         serializer = ReminderWriteSerializer(
-            data=request.data, partial=True, context={"request": request}
+            data=request.data,
+            partial=True,
+            context={"request": request, "reminder": reminder},
         )
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
@@ -71,5 +76,5 @@ class ReminderDetailView(APIView):
         return Response(reminder_item(reminder))
 
     def delete(self, request, reminder_id):
-        _own_reminder(request, reminder_id).delete()
+        _owned_reminder(request, reminder_id).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
