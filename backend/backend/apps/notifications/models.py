@@ -8,6 +8,7 @@ class Notification(models.Model):
     class Type(models.TextChoices):
         FOLLOWUP_DUE = "FOLLOWUP_DUE", "FOLLOWUP_DUE"
         INQUIRY_ASSIGNED = "INQUIRY_ASSIGNED", "INQUIRY_ASSIGNED"
+        REMINDER = "REMINDER", "Reminder"
 
     id = models.UUIDField(
         primary_key=True,

@@ -51,32 +51,30 @@ def get_recipients():
 
 
 def create_in_app_notification(user, order, title, body):
-    """ADJUST field names to your notifications.Notification model.
-    Required values: type, title, body, orderId, read=False; inquiryId, customerId,
-    saleId and tab stay null."""
     from notifications.models import Notification
 
     return Notification.objects.create(
         user=user,
-        type=NOTIFICATION_TYPE,
+        type="CERTIFICATE_DUE",
         title=title,
         body=body,
         order=order,
-        read=False,
+        tab="",
+        is_read=False,
     )
 
 
-def send_email_to(recipients, subject, body):
-    """Replace with your email service call if you have one (see Email section)."""
-    emails = [u.email for u in recipients if getattr(u, "email", None)]
-    if not emails:
-        return
-    send_mail(
+def send_email_to(recipients, subject, body, order):
+    from emails.models import EmailLog
+    from emails.services import send_email
+
+    send_email(
+        EmailLog.CERTIFICATE_DUE,
+        [u.email for u in recipients if getattr(u, "email", None)],
         subject,
         body,
-        getattr(settings, "DEFAULT_FROM_EMAIL", None),
-        emails,
-        fail_silently=False,
+        related_type="order",
+        related_id=order.id,
     )
 
 

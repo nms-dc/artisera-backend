@@ -37,6 +37,7 @@ from .models import Inquiry, InquiryActivity, Sale, SaleProduct
 from .serializers import InquiryWonSerializer
 import re
 from django.core.exceptions import ValidationError
+from .match import compute_matches
 
 MAX_PAGE_SIZE = 100
 
@@ -249,14 +250,17 @@ class InquiryListView(APIView):
 
         count = queryset.count()
         start = (page - 1) * page_size
-        items = queryset[start : start + page_size]
+        items = list(queryset[start : start + page_size])
+        matches = compute_matches(items)
 
         return Response(
             {
                 "count": count,
                 "page": page,
                 "pageSize": page_size,
-                "results": InquiryListSerializer(items, many=True).data,
+                "results": InquiryListSerializer(
+                    items, many=True, context={"matches": matches}
+                ).data,
             }
         )
 

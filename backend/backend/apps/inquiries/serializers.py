@@ -65,6 +65,7 @@ class InquiryListSerializer(serializers.ModelSerializer):
     rm = serializers.SerializerMethodField()
     repeatProspect = serializers.SerializerMethodField()
     sale = serializers.SerializerMethodField()
+    match = serializers.SerializerMethodField()
 
     value = serializers.DecimalField(
         max_digits=14,
@@ -242,6 +243,10 @@ class InquiryListSerializer(serializers.ModelSerializer):
             "emailStatus": email_status,
             "emailSentAt": _dt(email.rm_email_sent_at) if email else None,
         }
+
+    def get_match(self, obj):
+        # filled by InquiryListView for the current page; null everywhere else
+        return (self.context.get("matches") or {}).get(obj.pk)
 
 
 class InquiryCreateSerializer(serializers.Serializer):
