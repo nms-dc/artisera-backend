@@ -105,6 +105,7 @@ class InquiryListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Inquiry
         fields = [
+            "match",
             "id",
             "code",
             "customer",
