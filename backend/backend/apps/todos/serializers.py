@@ -33,9 +33,17 @@ class ReminderWriteSerializer(serializers.Serializer):
         return value
 
     def validate_dueDate(self, value):
-        if value < timezone.localdate():
-            raise serializers.ValidationError("Due date cannot be in the past.")
-        return value
+        today = timezone.localdate()
+        if value >= today:
+            return value
+        # A past date is allowed on an edit when the date is unchanged
+        # or the reminder is already overdue.
+        reminder = self.context.get("reminder")
+        if reminder is not None and (
+            value == reminder.due_date or reminder.due_date < today
+        ):
+            return value
+        raise serializers.ValidationError("Due date cannot be in the past.")
 
     def _link_from_request(self):
         """-> (present, linkType, linkId)"""

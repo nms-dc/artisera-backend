@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "rest_framework_simplejwt.token_blacklist",
     "todos",
+    "customer_audit",
 ]
 
 MIDDLEWARE = [
@@ -72,6 +73,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "customer_audit.middleware.CurrentRequestMiddleware",
     # 'allauth.account.middleware.AccountMiddleware',   # DISABLED: re-add with allauth
 ]
 
