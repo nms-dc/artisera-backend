@@ -71,15 +71,9 @@ def build_history(customer):
     ctype = derive_customer_type(
         inquiries.count(), inquiries.filter(status="Won").count()
     )
-    ltv = (
-        Sale.objects.filter(
-            inquiry__customer=customer, inquiry__status="Won"
-        ).aggregate(total=Sum("total_value"))["total"]
-        or 0
+    fields.append(
+        {"field": "customerType", "original": ctype, "current": ctype, "trail": []}
     )
-    for name, value in (("customerType", ctype), ("ltv", f"{ltv:.2f}")):
-        fields.append({"field": name, "original": value, "current": value, "trail": []})
-
     return {
         "original": {
             "createdAt": _iso(customer.created_at),

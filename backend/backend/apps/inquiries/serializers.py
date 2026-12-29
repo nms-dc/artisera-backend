@@ -10,6 +10,7 @@ from .models import (
     Subcategory,
     InquiryActivity,
     Sale,
+    Customer,
 )
 from decimal import Decimal
 from django.db.models import Q, Sum
@@ -527,7 +528,7 @@ class CustomerListSerializer(serializers.ModelSerializer):
             "openInquiries",
             "wonInquiries",
             "totalValue",
-            "lastActivityAt",
+            "ltv" "lastActivityAt",
         ]
 
     # --- nullable text fields: "" -> null, as in the FE sample ---
@@ -605,12 +606,17 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
     customerType = serializers.CharField(
         source="customer_type", required=False, default="Prospect"
     )
+    altPhone = serializers.CharField(
+        source="alt_phone",
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        max_length=20,
+    )
     rmId = serializers.UUIDField(required=False, allow_null=True)
-    location = serializers.CharField(required=False, allow_blank=True, max_length=150)
-    state = serializers.CharField(required=False, allow_blank=True, max_length=100)
-    pin = serializers.CharField(required=False, allow_blank=True, max_length=20)
-    country = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    state = serializers.CharField(required=False, allow_blank=True)
     notes = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    ltv = serializers.IntegerField(required=False, allow_null=True, min_value=0)
 
     class Meta:
         model = Customer
@@ -618,14 +624,26 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
             "name",
             "phone",
             "email",
+            "altPhone",
+            "address1",
+            "address2",
             "location",
             "state",
             "pin",
             "country",
             "customerType",
-            "notes",
+            "source",
             "rmId",
+            "notes",
+            "ltv",
         ]
+
+    # ---- text fields: blank "" arrives from the FE and is accepted ----
+    def validate_name(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("This field may not be blank.")
+        return value
 
     def validate_phone(self, value):
         value = (value or "").strip()
@@ -653,30 +671,29 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Active RM does not exist.")
         return value
 
-    def validate_location(self, value):
-        return (value or "").strip()
-
-    def validate_state(self, value):
-        return (value or "").strip()
-
-    def validate_pin(self, value):
-        return (value or "").strip()
-
     def validate(self, attrs):
-        # Country defaults to India when not sent.
+        # PIN: 6 digits for India (or no country), anything for other countries
         country = (attrs.get("country") or "").strip() or "India"
-        attrs["country"] = country
-
-        # For India the PIN is exactly 6 digits (optional, but if sent it must be valid).
-        pin = attrs.get("pin", "")
-        if country.lower() == "india" and pin and not re.fullmatch(r"\d{6}", pin):
+        pin = (attrs.get("pin") or "").strip()
+        if pin and country.lower() == "india" and not re.fullmatch(r"\d{6}", pin):
             raise serializers.ValidationError(
-                {"pin": ["PIN code must be exactly 6 digits."]}
+                {"pin": ["PIN must be 6 digits for India."]}
             )
+        attrs["pin"] = pin
+        attrs["country"] = country
         return attrs
 
     def create(self, validated_data):
         rm_id = validated_data.pop("rmId", None)
+
+        # "" from the form means "not given"
+        validated_data["alt_phone"] = (
+            validated_data.get("alt_phone") or ""
+        ).strip() or None
+        validated_data["source"] = (
+            validated_data.get("source") or ""
+        ).strip() or "Direct"
+        validated_data["notes"] = (validated_data.get("notes") or "").strip() or None
 
         last_customer = (
             Customer.objects.filter(code__startswith="CUST-").order_by("-code").first()
@@ -691,28 +708,23 @@ class CustomerCreateSerializer(serializers.ModelSerializer):
         return Customer.objects.create(
             code=f"CUST-{next_number:04d}",
             status="Active",
-            source="Direct",
             rm_id=rm_id,
             **validated_data,
         )
 
 
 class CustomerUpdateSerializer(serializers.ModelSerializer):
-    customerType = serializers.CharField(
-        source="customer_type",
-        required=False,
-    )
-
+    customerType = serializers.CharField(source="customer_type", required=False)
     altPhone = serializers.CharField(
         source="alt_phone",
         required=False,
         allow_null=True,
         allow_blank=True,
+        max_length=20,
     )
-
-    location = serializers.CharField(required=False, allow_blank=True, max_length=150)
-    state = serializers.CharField(required=False, allow_blank=True, max_length=100)
-    pin = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    rmId = serializers.UUIDField(source="rm_id", required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    ltv = serializers.IntegerField(required=False, allow_null=True, min_value=0)
 
     class Meta:
         model = Customer
@@ -720,76 +732,86 @@ class CustomerUpdateSerializer(serializers.ModelSerializer):
             "name",
             "phone",
             "email",
-            "location",
-            "state",
             "altPhone",
             "address1",
             "address2",
+            "location",
+            "state",
             "pin",
             "country",
             "customerType",
             "status",
             "source",
+            "rmId",
             "notes",
+            "ltv",
         ]
 
+    def validate_name(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("This field may not be blank.")
+        return value
+
     def validate_email(self, value):
+        value = (value or "").strip().lower()
         if not value:
             return value
-
-        exists = (
+        if (
             Customer.objects.filter(email__iexact=value)
             .exclude(pk=self.instance.pk)
             .exists()
-        )
-
-        if exists:
+        ):
             raise serializers.ValidationError(
                 "A customer with this email already exists."
             )
-
         return value
 
     def validate_phone(self, value):
+        value = (value or "").strip()
         if not value:
             return value
-
-        exists = (
-            Customer.objects.filter(phone=value).exclude(pk=self.instance.pk).exists()
-        )
-
-        if exists:
+        if Customer.objects.filter(phone=value).exclude(pk=self.instance.pk).exists():
             raise serializers.ValidationError(
                 "A customer with this phone number already exists."
             )
-
         return value
 
-    def validate_location(self, value):
-        return (value or "").strip()
+    def validate_altPhone(self, value):
+        return (value or "").strip() or None  # "" clears it
 
-    def validate_state(self, value):
-        return (value or "").strip()
+    def validate_notes(self, value):
+        return (value or "").strip() or None
 
-    def validate_pin(self, value):
-        return (value or "").strip()
+    def validate_country(self, value):
+        return (value or "").strip() or "India"
+
+    def validate_rmId(self, value):
+        if (
+            value
+            and not User.objects.filter(
+                id=value, is_active=True, role_id=RM_ROLE_ID
+            ).exists()
+        ):
+            raise serializers.ValidationError("Active RM does not exist.")
+        return value  # null = no RM
 
     def validate(self, attrs):
-        # Only check the PIN when the request touches pin or country.
+        # PIN: 6 digits for India. Checked only when pin or country is being changed,
+        # using the stored value for the one that is not sent.
         if "pin" in attrs or "country" in attrs:
+            pin = (attrs["pin"] if "pin" in attrs else self.instance.pin or "").strip()
             country = (
-                attrs.get("country") if "country" in attrs else self.instance.country
-            ) or "India"
-            pin = attrs["pin"] if "pin" in attrs else (self.instance.pin or "")
-
-            if (
-                country.strip().lower() == "india"
-                and pin
-                and not re.fullmatch(r"\d{6}", pin)
-            ):
+                attrs["country"]
+                if "country" in attrs
+                else (self.instance.country or "India")
+            )
+            if pin and country.lower() == "india" and not re.fullmatch(r"\d{6}", pin):
                 raise serializers.ValidationError(
-                    {"pin": ["PIN code must be exactly 6 digits."]}
+                    {"pin": ["PIN must be 6 digits for India."]}
                 )
+            if "pin" in attrs:
+                attrs["pin"] = pin
         return attrs
 
 

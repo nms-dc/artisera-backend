@@ -19,6 +19,7 @@ AUDIT_FIELDS = {
     "source": "source",
     "rm": "rm",
     "notes": "notes",
+    "ltv": "ltv",
 }
 
 
