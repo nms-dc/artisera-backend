@@ -78,6 +78,9 @@ class Customer(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    ltv = models.PositiveBigIntegerField(
+        null=True, blank=True
+    )  # lifetime value, whole rupees
 
     class Meta:
         ordering = ["name"]
@@ -368,3 +371,29 @@ class SaleProduct(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class CustomerMatchDismissal(models.Model):
+    """Two customers a user reviewed and decided are NOT the same person."""
+
+    customer_a = models.ForeignKey(
+        "Customer", on_delete=models.CASCADE, related_name="+"
+    )
+    customer_b = models.ForeignKey(
+        "Customer", on_delete=models.CASCADE, related_name="+"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer_a", "customer_b"], name="uniq_customer_match_pair"
+            )
+        ]

@@ -26,6 +26,9 @@ from .views import (
     InquirySnoozeView,
 )
 from .website_api import WebsiteInquiryView
+from .keep_separate import InquiryKeepSeparateView
+from .merge_preview import InquiryMergePreviewView
+from .merge import InquiryMergeView
 
 urlpatterns = [
     # ==================================================
@@ -144,5 +147,14 @@ urlpatterns = [
     path(
         "crm/reports/customer-history/<uuid:customer_id>/",
         CustomerHistoryDetailView.as_view(),
+    ),
+    path(
+        "crm/inquiries/<uuid:inquiry_id>/merge-preview/",
+        InquiryMergePreviewView.as_view(),
+    ),
+    path("crm/inquiries/<uuid:inquiry_id>/merge/", InquiryMergeView.as_view()),
+    path(
+        "crm/inquiries/<uuid:inquiry_id>/keep-separate/",
+        InquiryKeepSeparateView.as_view(),
     ),
 ]

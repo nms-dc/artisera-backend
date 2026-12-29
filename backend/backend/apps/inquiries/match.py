@@ -1,9 +1,10 @@
 import re
+from collections import defaultdict
 
 from django.db.models import Func, Q, Value
 from django.db.models.functions import Lower, Right, Trim
 
-from .models import Customer
+from .models import Customer, CustomerMatchDismissal
 
 
 def norm_name(value):
@@ -36,7 +37,8 @@ def compute_matches(inquiries):
     {inquiry.pk: {"customerId", "customerCode", "matchedFields"}} for the given inquiries.
     Only a mismatch is returned: 1 or 2 of (name, phone, email) equal another customer.
     3 of 3 (merged by the BE) and 0 of 3 give no entry, so match is null.
-    An inquiry that was merged or kept separate (match_resolved) gives no entry either.
+    An inquiry that was merged or kept separate (match_resolved) gives no entry either,
+    and a pair of customers that was kept separate is never suggested again.
     """
     todo = [i for i in inquiries if not i.match_resolved]
     if not todo:
@@ -74,13 +76,22 @@ def compute_matches(inquiries):
         .values("id", "code", "created_at", "n_name", "n_phone", "n_email")
     )
 
+    # pairs a user already marked "not the same customer"
+    own_ids = {k[0] for k in keys.values()}
+    dismissed = defaultdict(set)
+    for a, b in CustomerMatchDismissal.objects.filter(
+        Q(customer_a_id__in=own_ids) | Q(customer_b_id__in=own_ids)
+    ).values_list("customer_a_id", "customer_b_id"):
+        dismissed[a].add(b)
+        dismissed[b].add(a)
+
     result = {}
     for inquiry in todo:
         own_id, n, p, e = keys[inquiry.pk]
         best = None
         for c in candidates:
-            if c["id"] == own_id:  # exclude the inquiry's own customer
-                continue
+            if c["id"] == own_id or c["id"] in dismissed.get(own_id, ()):
+                continue  # own customer, or kept separate
             fields = []
             if n and c["n_name"] == n:
                 fields.append("name")
@@ -90,8 +101,7 @@ def compute_matches(inquiries):
                 fields.append("email")
             if not fields or len(fields) == 3:
                 continue
-            # best candidate: most matching fields, then the oldest customer
-            rank = (-len(fields), c["created_at"])
+            rank = (-len(fields), c["created_at"])  # most fields, then oldest
             if best is None or rank < best[0]:
                 best = (rank, c, fields)
         if best:
