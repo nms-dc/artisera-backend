@@ -23,6 +23,14 @@ def _user(u):
     }
 
 
+UNKNOWN_USER = {"id": "", "name": "Unknown user", "email": "", "role": ""}
+
+
+def _user_or_unknown(u):
+    """Never null: a real user object, or the Unknown user object."""
+    return _user(u) or dict(UNKNOWN_USER)
+
+
 def build_history(customer):
     entries = list(
         customer.audit_entries.select_related("user__role").order_by("at", "id")
@@ -75,7 +83,7 @@ def build_history(customer):
     return {
         "original": {
             "createdAt": _iso(customer.created_at),
-            "createdBy": _user(created.user if created else None),
+            "createdBy": _user_or_unknown(created.user if created else None),
         },
         "fields": fields,
         "users": sorted((_user(u) for u in users.values()), key=lambda u: u["name"]),
