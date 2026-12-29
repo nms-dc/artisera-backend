@@ -72,7 +72,7 @@ def changes_page(customer, *, field=None, user_id=None, page=1, page_size=10):
             {
                 "id": f"aud-{first_id.get(head.batch, head.pk)}",
                 "changedAt": _iso(head.at),
-                "changedBy": _user_or_unknown(head.user),,
+                "changedBy": _user_or_unknown(head.user),
                 "note": next((r.note for r in items if r.note), None),
                 "changes": [
                     {
