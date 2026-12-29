@@ -528,7 +528,8 @@ class CustomerListSerializer(serializers.ModelSerializer):
             "openInquiries",
             "wonInquiries",
             "totalValue",
-            "ltv" "lastActivityAt",
+            "ltv",
+            "lastActivityAt",
         ]
 
     # --- nullable text fields: "" -> null, as in the FE sample ---
