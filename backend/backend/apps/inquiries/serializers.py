@@ -155,6 +155,7 @@ class InquiryListSerializer(serializers.ModelSerializer):
         return {
             "id": str(c.id),
             "code": c.code,
+            "clientNumber": getattr(c, "client_number", None) or None,
             "name": c.name,
             "customerType": self._customer_type(obj),
             "phone": c.phone,

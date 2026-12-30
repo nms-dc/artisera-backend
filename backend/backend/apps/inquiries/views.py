@@ -37,7 +37,7 @@ from .models import Inquiry, InquiryActivity, Sale, SaleProduct
 from .serializers import InquiryWonSerializer
 import re
 from django.core.exceptions import ValidationError
-from .match import compute_matches
+from .match import compute_matches, ensure_match_resolved
 
 MAX_PAGE_SIZE = 100
 
@@ -353,6 +353,7 @@ class InquiryAssignView(APIView):
 
         with transaction.atomic():
             inquiry = get_object_or_404(Inquiry.objects.select_for_update(), pk=pk)
+            ensure_match_resolved(inquiry)
             rm = User.objects.get(pk=data["rmId"])
 
             metadata = {}
@@ -509,7 +510,10 @@ class InquiryDetailView(APIView):
 
     def get(self, request, pk):
         inquiry = get_object_or_404(self._queryset(request), pk=pk)
-        return Response(InquiryListSerializer(inquiry).data)
+        matches = compute_matches([inquiry])  # same rule as the list
+        return Response(
+            InquiryListSerializer(inquiry, context={"matches": matches}).data
+        )
 
     def put(self, request, pk):
         serializer = InquiryCreateSerializer(data=request.data)
@@ -528,6 +532,9 @@ class InquiryDetailView(APIView):
         else:
             rm_id = user.id
             priority = Inquiry.Priority.NORMAL
+
+        if rm_id and inquiry.rm_id is None:  # <- add these two lines
+            ensure_match_resolved(inquiry)
 
         # Update all editable fields.
         inquiry.customer_id = data["customerId"]
@@ -572,6 +579,10 @@ class InquiryDetailView(APIView):
                 setattr(inquiry, field, data[key])
 
         can_assign_rm = user.is_admin or user.can("inquiries", "assignRm")
+        if (
+            can_assign_rm and data.get("rmId") and inquiry.rm_id is None
+        ):  # <- add these two lines
+            ensure_match_resolved(inquiry)
 
         if can_assign_rm and "priority" in data:
             inquiry.priority = data["priority"]

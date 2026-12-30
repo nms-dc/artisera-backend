@@ -1,6 +1,6 @@
 import re
 from collections import defaultdict
-
+from rest_framework.exceptions import APIException
 from django.db.models import Func, Q, Value
 from django.db.models.functions import Lower, Right, Trim
 
@@ -112,3 +112,16 @@ def compute_matches(inquiries):
                 "matchedFields": fields,
             }
     return result
+
+
+class MatchNotResolved(APIException):
+    status_code = 409
+    default_detail = "Resolve the customer match before assigning an RM."
+    default_code = "match_not_resolved"
+
+
+def ensure_match_resolved(inquiry):
+    """Raise 409 when an UNASSIGNED inquiry still has a customer mismatch.
+    (Merged, kept-separate, 3-of-3 and no-match inquiries all pass.)"""
+    if inquiry.rm_id is None and compute_matches([inquiry]):
+        raise MatchNotResolved()
