@@ -125,3 +125,22 @@ def ensure_match_resolved(inquiry):
     (Merged, kept-separate, 3-of-3 and no-match inquiries all pass.)"""
     if inquiry.rm_id is None and compute_matches([inquiry]):
         raise MatchNotResolved()
+
+
+def ensure_bulk_match_resolved(inquiry_ids, unassigned_only=False):
+    """Bulk reassign: if ANY of the inquiries still has a customer mismatch,
+    raise 409 so the caller changes nothing."""
+    valid = []
+    for value in inquiry_ids or []:
+        try:
+            valid.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue  # unknown ids are left to the view's own handling
+    if not valid:
+        return
+    inquiries = Inquiry.objects.select_related("customer").filter(pk__in=valid)
+    if unassigned_only:
+        inquiries = inquiries.filter(rm__isnull=True)
+    inquiries = list(inquiries)
+    if inquiries and compute_matches(inquiries):  # one batch query for all ids
+        raise MatchNotResolved()

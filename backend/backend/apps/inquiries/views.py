@@ -37,7 +37,7 @@ from .models import Inquiry, InquiryActivity, Sale, SaleProduct
 from .serializers import InquiryWonSerializer
 import re
 from django.core.exceptions import ValidationError
-from .match import compute_matches, ensure_match_resolved
+from .match import compute_matches, ensure_match_resolved, ensure_bulk_match_resolved
 
 MAX_PAGE_SIZE = 100
 
@@ -420,6 +420,11 @@ class InquiryBulkView(APIView):
         if not (user.is_admin or user.can("inquiries", "assignRm")):
             raise PermissionDenied("You do not have permission to do this.")
 
+        action = request.data.get("action")
+        ids = request.data.get("ids") or []
+
+        if action == "reassign":
+            ensure_bulk_match_resolved(ids)  # 409: nothing has been changed yet
         serializer = InquiryBulkSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
