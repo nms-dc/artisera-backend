@@ -484,7 +484,7 @@ class CustomerListSerializer(serializers.ModelSerializer):
     altPhone = serializers.SerializerMethodField()
     address2 = serializers.SerializerMethodField()
     notes = serializers.SerializerMethodField()
-
+    clientNumber = serializers.SerializerMethodField()
     customerType = serializers.SerializerMethodField()
     customerSince = serializers.DateTimeField(
         source="customer_since", read_only=True, allow_null=True
@@ -506,6 +506,7 @@ class CustomerListSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "code",
+            "clientNumber",
             "name",
             "phone",
             "email",
@@ -536,6 +537,9 @@ class CustomerListSerializer(serializers.ModelSerializer):
     # --- nullable text fields: "" -> null, as in the FE sample ---
     def get_altPhone(self, obj):
         return obj.alt_phone or None
+
+    def get_clientNumber(self, obj):
+        return obj.client_number or None
 
     def get_address2(self, obj):
         return obj.address2 or None

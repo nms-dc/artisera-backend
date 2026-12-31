@@ -120,10 +120,13 @@ class MatchNotResolved(APIException):
     default_code = "match_not_resolved"
 
 
-def ensure_match_resolved(inquiry):
-    """Raise 409 when an UNASSIGNED inquiry still has a customer mismatch.
-    (Merged, kept-separate, 3-of-3 and no-match inquiries all pass.)"""
-    if inquiry.rm_id is None and compute_matches([inquiry]):
+def ensure_match_resolved(inquiry, unassigned_only=True):
+    """Raise 409 while the inquiry has a customer mismatch.
+    unassigned_only=True  : only an unassigned inquiry is blocked (assign endpoint, PUT).
+    unassigned_only=False : blocked whatever its RM (PATCH that contains rmId)."""
+    if unassigned_only and inquiry.rm_id is not None:
+        return
+    if compute_matches([inquiry]):
         raise MatchNotResolved()
 
 

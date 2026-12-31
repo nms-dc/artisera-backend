@@ -81,6 +81,9 @@ class Customer(models.Model):
     ltv = models.PositiveBigIntegerField(
         null=True, blank=True
     )  # lifetime value, whole rupees
+    client_number = models.CharField(
+        max_length=20, null=True, blank=True, unique=True
+    )  # e.g. A0424
 
     class Meta:
         ordering = ["name"]

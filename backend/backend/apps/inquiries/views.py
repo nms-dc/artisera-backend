@@ -38,6 +38,10 @@ from .serializers import InquiryWonSerializer
 import re
 from django.core.exceptions import ValidationError
 from .match import compute_matches, ensure_match_resolved, ensure_bulk_match_resolved
+from django.db.models import Value
+from django.db.models.functions import Replace
+from inquiries.client_number import client_number_condition
+from .client_number import client_number_condition
 
 MAX_PAGE_SIZE = 100
 
@@ -177,15 +181,18 @@ class InquiryListView(APIView):
                 queryset = queryset.filter(tab_filters[tab])
 
         # ---- Search ----
-        q = params.get("q")
+        q = (params.get("q") or "").strip()
         if q:
+            queryset, client_no = client_number_condition(
+                queryset, q, path="customer__"
+            )
             queryset = queryset.filter(
                 Q(customer__name__icontains=q)
                 | Q(customer__email__icontains=q)
                 | Q(customer__phone__icontains=q)
                 | Q(code__icontains=q)
+                | client_no
             )
-
         # ---- Simple filters ----
         if params.get("priority"):
             queryset = queryset.filter(priority=params["priority"])
@@ -402,6 +409,7 @@ class InquiryAssignView(APIView):
             )
             .get(pk=pk)
         )
+
         return Response(InquiryListSerializer(inquiry).data)
 
 
@@ -584,10 +592,6 @@ class InquiryDetailView(APIView):
                 setattr(inquiry, field, data[key])
 
         can_assign_rm = user.is_admin or user.can("inquiries", "assignRm")
-        if (
-            can_assign_rm and data.get("rmId") and inquiry.rm_id is None
-        ):  # <- add these two lines
-            ensure_match_resolved(inquiry)
 
         if can_assign_rm and "priority" in data:
             inquiry.priority = data["priority"]
@@ -716,14 +720,28 @@ class CustomerListView(APIView):
         params = request.query_params
         queryset = self._base_queryset()
 
-        search = params.get("q")
+        search = (params.get("q") or "").strip()
         if search:
-            queryset = queryset.filter(
+            condition = (
                 Q(name__icontains=search)
                 | Q(email__icontains=search)
                 | Q(phone__icontains=search)
                 | Q(code__icontains=search)
+                | Q(client_number__icontains=search)
             )
+            # "CUST0018" and "CUST-0018" (also "A-0424" and "A0424") find the same customer
+            compact = re.sub(r"[\s\-]", "", search)
+            if compact:
+                queryset = queryset.annotate(
+                    code_compact=Replace("code", Value("-"), Value("")),
+                    client_number_compact=Replace(
+                        "client_number", Value("-"), Value("")
+                    ),
+                )
+                condition |= Q(code_compact__icontains=compact) | Q(
+                    client_number_compact__icontains=compact
+                )
+            queryset = queryset.filter(condition)
 
         if params.get("customerType"):
             queryset = filter_by_customer_type(queryset, params["customerType"])
