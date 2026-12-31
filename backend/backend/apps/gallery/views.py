@@ -119,7 +119,7 @@ import datetime as dt
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-
+from inquiries.client_number import client_number_condition
 from .models import Order, OrderProduct
 from .models import SaleLog
 from .serializers import SaleProductSerializer, SaleProductUpdateSerializer
@@ -130,6 +130,7 @@ from accounts.models import RM_ROLE_ID
 import datetime as dt
 from inquiries.models import Sale, SaleProduct
 from dashboard.services import _incoming_consignments
+from inquiries.client_number import client_number_condition
 
 MAX_PAGE_SIZE = 100
 
@@ -310,6 +311,10 @@ class GallerySaleListView(APIView):
 
         q = (params.get("q") or "").strip()
         if q:
+            queryset, client_no = client_number_condition(
+                queryset, q, path="sale__inquiry__customer__"
+            )
+
             product_match = SaleProduct.objects.filter(sale=OuterRef("pk")).filter(
                 Q(name__icontains=q) | Q(artist__name__icontains=q)
             )
@@ -318,6 +323,7 @@ class GallerySaleListView(APIView):
                 | Q(inquiry__code__icontains=q)
                 | Q(inquiry__customer__name__icontains=q)
                 | Q(_product_match=True)
+                | client_no
             )
 
         sale_orders = Order.objects.filter(sale=OuterRef("pk"))

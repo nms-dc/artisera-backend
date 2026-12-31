@@ -1,6 +1,6 @@
 import re
 from collections import defaultdict
-
+from rest_framework.exceptions import APIException
 from django.db.models import Func, Q, Value
 from django.db.models.functions import Lower, Right, Trim
 
@@ -112,3 +112,38 @@ def compute_matches(inquiries):
                 "matchedFields": fields,
             }
     return result
+
+
+class MatchNotResolved(APIException):
+    status_code = 409
+    default_detail = "Resolve the customer match before assigning an RM."
+    default_code = "match_not_resolved"
+
+
+def ensure_match_resolved(inquiry, unassigned_only=True):
+    """Raise 409 while the inquiry has a customer mismatch.
+    unassigned_only=True  : only an unassigned inquiry is blocked (assign endpoint, PUT).
+    unassigned_only=False : blocked whatever its RM (PATCH that contains rmId)."""
+    if unassigned_only and inquiry.rm_id is not None:
+        return
+    if compute_matches([inquiry]):
+        raise MatchNotResolved()
+
+
+def ensure_bulk_match_resolved(inquiry_ids, unassigned_only=False):
+    """Bulk reassign: if ANY of the inquiries still has a customer mismatch,
+    raise 409 so the caller changes nothing."""
+    valid = []
+    for value in inquiry_ids or []:
+        try:
+            valid.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue  # unknown ids are left to the view's own handling
+    if not valid:
+        return
+    inquiries = Inquiry.objects.select_related("customer").filter(pk__in=valid)
+    if unassigned_only:
+        inquiries = inquiries.filter(rm__isnull=True)
+    inquiries = list(inquiries)
+    if inquiries and compute_matches(inquiries):  # one batch query for all ids
+        raise MatchNotResolved()

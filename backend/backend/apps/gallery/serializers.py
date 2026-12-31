@@ -18,6 +18,7 @@ from .services import COURIERS, PACKAGING_TYPES, SHIPMENT_STATUSES
 import os
 from datetime import timedelta
 from .services import derive_shipment_status
+from inquiries.client_number import customer_ref
 
 # Starting lists; the spec only shows "Tube" and "DHL". Edit here to change them.
 PACKAGING_TYPES = [
@@ -54,6 +55,7 @@ class OrderListSerializer(serializers.ModelSerializer):
     orderValue = serializers.SerializerMethodField()
     status = serializers.SerializerMethodField()
     certificateSeparately = serializers.SerializerMethodField()
+    customer = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -73,7 +75,12 @@ class OrderListSerializer(serializers.ModelSerializer):
         ]
 
     def get_customer(self, obj):
-        return _ref(obj.sale.inquiry.customer)
+        c = obj.sale.inquiry.customer
+        return {
+            "id": str(c.id),
+            "name": c.name,
+            "clientNumber": c.client_number or None,
+        }
 
     def get_rm(self, obj):
         return _ref(obj.sale.inquiry.rm)
@@ -195,6 +202,7 @@ class SaleListSerializer(serializers.ModelSerializer):
             "saleNumber",
             "inquiry",
             "customer",
+            "clientNumber",
             "rm",
             "emailConfirmed",
             "saleDate",
@@ -225,7 +233,11 @@ class SaleListSerializer(serializers.ModelSerializer):
             "address2": c.address2 or None,
             "pin": c.pin,
             "country": c.country,
+            "clientNumber": obj.inquiry.customer.client_number or None,
         }
+
+    def get_clientNumber(self, obj):
+        return obj.inquiry.customer.client_number or None
 
     def get_rm(self, obj):
         return _ref(obj.inquiry.rm)
@@ -405,6 +417,7 @@ class OrderDetailSerializer(OrderListSerializer):
     )
     certificateDueDate = serializers.SerializerMethodField()
     certificateSnoozes = serializers.SerializerMethodField()
+    customer = serializers.SerializerMethodField()
 
     class Meta(OrderListSerializer.Meta):
         fields = OrderListSerializer.Meta.fields + [
@@ -425,6 +438,7 @@ class OrderDetailSerializer(OrderListSerializer):
             "shippedAt",
             "certificateDueDate",
             "certificateSnoozes",
+            "customer",
         ]
 
     def get_inquiry(self, obj):
@@ -438,6 +452,14 @@ class OrderDetailSerializer(OrderListSerializer):
             data["photoVideoUploaded"] = order_product.photo_video_uploaded
             items.append(data)
         return items
+
+    def get_customer(self, obj):
+        c = obj.sale.inquiry.customer
+        return {
+            "id": str(c.id),
+            "name": c.name,
+            "clientNumber": c.client_number or None,
+        }
 
     def get_packages(self, obj):
         return [

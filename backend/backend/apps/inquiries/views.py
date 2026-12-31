@@ -37,7 +37,11 @@ from .models import Inquiry, InquiryActivity, Sale, SaleProduct
 from .serializers import InquiryWonSerializer
 import re
 from django.core.exceptions import ValidationError
-from .match import compute_matches
+from .match import compute_matches, ensure_match_resolved, ensure_bulk_match_resolved
+from django.db.models import Value
+from django.db.models.functions import Replace
+from inquiries.client_number import client_number_condition
+from .client_number import client_number_condition
 
 MAX_PAGE_SIZE = 100
 
@@ -177,15 +181,18 @@ class InquiryListView(APIView):
                 queryset = queryset.filter(tab_filters[tab])
 
         # ---- Search ----
-        q = params.get("q")
+        q = (params.get("q") or "").strip()
         if q:
+            queryset, client_no = client_number_condition(
+                queryset, q, path="customer__"
+            )
             queryset = queryset.filter(
                 Q(customer__name__icontains=q)
                 | Q(customer__email__icontains=q)
                 | Q(customer__phone__icontains=q)
                 | Q(code__icontains=q)
+                | client_no
             )
-
         # ---- Simple filters ----
         if params.get("priority"):
             queryset = queryset.filter(priority=params["priority"])
@@ -353,6 +360,7 @@ class InquiryAssignView(APIView):
 
         with transaction.atomic():
             inquiry = get_object_or_404(Inquiry.objects.select_for_update(), pk=pk)
+            ensure_match_resolved(inquiry)
             rm = User.objects.get(pk=data["rmId"])
 
             metadata = {}
@@ -401,6 +409,7 @@ class InquiryAssignView(APIView):
             )
             .get(pk=pk)
         )
+
         return Response(InquiryListSerializer(inquiry).data)
 
 
@@ -419,6 +428,11 @@ class InquiryBulkView(APIView):
         if not (user.is_admin or user.can("inquiries", "assignRm")):
             raise PermissionDenied("You do not have permission to do this.")
 
+        action = request.data.get("action")
+        ids = request.data.get("ids") or []
+
+        if action == "reassign":
+            ensure_bulk_match_resolved(ids)  # 409: nothing has been changed yet
         serializer = InquiryBulkSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -509,7 +523,10 @@ class InquiryDetailView(APIView):
 
     def get(self, request, pk):
         inquiry = get_object_or_404(self._queryset(request), pk=pk)
-        return Response(InquiryListSerializer(inquiry).data)
+        matches = compute_matches([inquiry])  # same rule as the list
+        return Response(
+            InquiryListSerializer(inquiry, context={"matches": matches}).data
+        )
 
     def put(self, request, pk):
         serializer = InquiryCreateSerializer(data=request.data)
@@ -528,6 +545,9 @@ class InquiryDetailView(APIView):
         else:
             rm_id = user.id
             priority = Inquiry.Priority.NORMAL
+
+        if rm_id and inquiry.rm_id is None:  # <- add these two lines
+            ensure_match_resolved(inquiry)
 
         # Update all editable fields.
         inquiry.customer_id = data["customerId"]
@@ -700,14 +720,28 @@ class CustomerListView(APIView):
         params = request.query_params
         queryset = self._base_queryset()
 
-        search = params.get("q")
+        search = (params.get("q") or "").strip()
         if search:
-            queryset = queryset.filter(
+            condition = (
                 Q(name__icontains=search)
                 | Q(email__icontains=search)
                 | Q(phone__icontains=search)
                 | Q(code__icontains=search)
+                | Q(client_number__icontains=search)
             )
+            # "CUST0018" and "CUST-0018" (also "A-0424" and "A0424") find the same customer
+            compact = re.sub(r"[\s\-]", "", search)
+            if compact:
+                queryset = queryset.annotate(
+                    code_compact=Replace("code", Value("-"), Value("")),
+                    client_number_compact=Replace(
+                        "client_number", Value("-"), Value("")
+                    ),
+                )
+                condition |= Q(code_compact__icontains=compact) | Q(
+                    client_number_compact__icontains=compact
+                )
+            queryset = queryset.filter(condition)
 
         if params.get("customerType"):
             queryset = filter_by_customer_type(queryset, params["customerType"])
