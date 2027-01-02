@@ -18,8 +18,11 @@ from rest_framework.response import Response
 from rest_framework.settings import api_settings
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
-
 from .models import Customer, Inquiry, InquiryActivity
+from django.db.models.functions import Lower, Right, Trim
+from customer_audit.changes import record_note
+from customer_audit.middleware import audit_note
+from .match import _regexp_replace, norm_email, norm_name, norm_phone
 
 MAX_CODE_ATTEMPTS = 3
 DUPLICATE_WINDOW_MINUTES = 10
@@ -257,16 +260,27 @@ def _build_requirement_and_notes(data):
     return requirement, notes[:NOTES_MAX]
 
 
-def _find_customer(email, mobile):
-    """Rule 5: email (case-insensitive) first, then exact phone. First match wins."""
-    customer = None
-    if email:
-        customer = (
-            Customer.objects.filter(email__iexact=email).order_by("created_at").first()
+def _find_exact_customer(data):
+    """Auto-merge rule: name, phone AND email all equal (same normalisation as the
+    merge suggestions: name ignores case/extra spaces, email ignores case, phone =
+    last 10 digits). Returns the oldest such customer, or None."""
+    n, p, e = (
+        norm_name(data["name"]),
+        norm_phone(data["mobile"]),
+        norm_email(data["email"]),
+    )
+    if not (n and p and e):
+        return None
+    return (
+        Customer.objects.annotate(
+            n_name=Lower(_regexp_replace(Trim("name"), r"\s+", " ")),
+            n_phone=Right(_regexp_replace("phone", r"\D", ""), 10),
+            n_email=Lower(Trim("email")),
         )
-    if customer is None and mobile:
-        customer = Customer.objects.filter(phone=mobile).order_by("created_at").first()
-    return customer
+        .filter(n_name=n, n_phone=p, n_email=e)
+        .order_by("created_at")
+        .first()
+    )
 
 
 def _fill_empty_fields(customer, data):
@@ -292,6 +306,7 @@ def _fill_empty_fields(customer, data):
         changed.append("pin")
     if changed:
         customer.save(update_fields=changed + ["updated_at"])
+    return bool(changed)
 
 
 def _apply_purchase_address(customer, data):
@@ -317,6 +332,7 @@ def _apply_purchase_address(customer, data):
             changed.append(field)
     if changed:
         customer.save(update_fields=changed + ["updated_at"])
+    return bool(changed)
 
 
 def _create_customer(data):
@@ -410,12 +426,13 @@ class WebsiteInquiryView(APIView):
         serializer.is_valid(raise_exception=True)  # Rules 3-4 -> 400
         data = serializer.validated_data
 
-        # Rules 5-7: find / update / create the customer (kept even if the
-        # inquiry step fails).
-        customer = _find_customer(data["email"], data["mobile"])
-        if customer is not None:
+        # Name, phone and email all match -> the same customer, merged by the BE.
+        # Otherwise a NEW customer record is created and existing customers are
+        # never touched; the user decides in Merge / Keep separate.
+        customer = _find_exact_customer(data)
+        auto_merged = customer is not None
+        if auto_merged:
             customer_created = False
-            _fill_empty_fields(customer, data)
         else:
             customer = _create_customer(data)
             if customer is None:
@@ -424,13 +441,10 @@ class WebsiteInquiryView(APIView):
                     status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
             customer_created = True
-        _apply_purchase_address(customer, data)
 
         requirement, notes = _build_requirement_and_notes(data)
 
         # Rule 8: duplicate guard (same customer, Website, same requirement, 10 min).
-        # The requirement starts with the request label, so different request
-        # types for the same product are NOT duplicates of each other.
         cutoff = timezone.now() - timedelta(minutes=DUPLICATE_WINDOW_MINUTES)
         existing = (
             Inquiry.objects.filter(
@@ -455,7 +469,15 @@ class WebsiteInquiryView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        # Rule 12
+        if auto_merged:
+            # The merge: fill blank fields of the matched customer, with an audit entry
+            note = f"Merged from {inquiry.code}"
+            with audit_note(note):
+                changed = _fill_empty_fields(customer, data)
+                changed = _apply_purchase_address(customer, data) or changed
+            if not changed:
+                record_note(customer, note)
+
         return Response(
             {
                 "id": str(inquiry.id),
